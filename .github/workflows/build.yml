@@ -2,14 +2,11 @@ name: Build Redmi AX5 (RA67) OpenWrt AP
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 env:
   REPO_URL: https://github.com/LiBwrt/LibWrt
   REPO_BRANCH: 25.12-nss
   CONFIG_FILE: seed-config
-  DIARY_SH: diy-part1.sh
 
 permissions:
   contents: read
@@ -40,7 +37,7 @@ jobs:
             libmpc-dev libmpfr-dev libncurses-dev libncursesw5-dev libreadline-dev libssl-dev libtool lrzsz \
             mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools \
             python3-dev rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget \
-            xmlto xxd zlib1g-dev libfuse-dev golang-go
+            xmlto xxd zlib1g-dev libfuse-dev
 
       - name: Clone LibWrt source
         run: |
@@ -50,10 +47,9 @@ jobs:
           echo "=== HEAD ==="
           git log -1 --format="%H %ci %s"
 
-      - name: Add mihomo feed & update feeds
+      - name: Update feeds
         run: |
           cd openwrt
-          cat $GITHUB_WORKSPACE/$DIARY_SH >> feeds.conf.default
           cat feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
@@ -64,7 +60,7 @@ jobs:
           cp $GITHUB_WORKSPACE/$CONFIG_FILE .config
           make defconfig
           echo "=== key config check ==="
-          grep -E "DEVICE_redmi_ax5=|luci-app-nikki|mihomo-meta|wpad|ath11k|ipq-wifi-redmi" .config | head -12
+          grep -E "DEVICE_redmi_ax5=|wpad|ath11k|ipq-wifi-redmi" .config | head -12
 
       - name: Download packages
         run: |
@@ -90,21 +86,16 @@ jobs:
           df -hT
           echo "=== firmware outputs ==="
           ls -lh bin/targets/qualcommax/ipq60xx/ 2>/dev/null || echo "no firmware"
-          echo "=== mihomo ipk ==="
-          find bin/packages -name "*mihomo*" 2>/dev/null
-          find bin/packages -name "*nikki*" 2>/dev/null
           cd bin/targets/qualcommax/ipq60xx 2>/dev/null && sha256sum * 2>/dev/null || true
 
       - name: Organize outputs
         if: always()
         run: |
           cd openwrt
-          mkdir -p out/firmware out/packages
+          mkdir -p out/firmware
           cp -f bin/targets/qualcommax/ipq60xx/*factory.ubi out/firmware/ 2>/dev/null || true
           cp -f bin/targets/qualcommax/ipq60xx/*sysupgrade.bin out/firmware/ 2>/dev/null || true
           cp -f bin/targets/qualcommax/ipq60xx/sha256sums out/firmware/ 2>/dev/null || true
-          find bin/packages -name "*mihomo*" -exec cp -f {} out/packages/ \; 2>/dev/null || true
-          find bin/packages -name "*nikki*" -exec cp -f {} out/packages/ \; 2>/dev/null || true
           cp -f .config out/firmware/config-built.txt 2>/dev/null || true
           ls -lhR out/
 
