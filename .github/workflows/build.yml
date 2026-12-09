@@ -1,0 +1,118 @@
+name: Build Redmi AX5 (RA67) OpenWrt AP
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+env:
+  REPO_URL: https://github.com/LiBwrt/LibWrt
+  REPO_BRANCH: 25.12-nss
+  CONFIG_FILE: seed-config
+  DIARY_SH: diy-part1.sh
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force > /dev/null 2>&1 || true
+          sudo -E apt-get -y purge azure-cli ghc* zulu* llvm* firefox google* dotnet* powershell openjdk* mysql* php* mongodb* moby* snapd* > /dev/null 2>&1 || true
+          sudo -E apt-get -y autoremove --purge > /dev/null 2>&1 || true
+          sudo -E apt-get clean
+          df -hT
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo -E apt-get -y update
+          sudo -E apt-get -y install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib \
+            git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libncursesw5-dev libreadline-dev libssl-dev libtool lrzsz \
+            mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools \
+            python3-dev rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget \
+            xmlto xxd zlib1g-dev libfuse-dev golang-go
+
+      - name: Clone LibWrt source
+        run: |
+          df -hT
+          git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
+          cd openwrt
+          echo "=== HEAD ==="
+          git log -1 --format="%H %ci %s"
+
+      - name: Add mihomo feed & update feeds
+        run: |
+          cd openwrt
+          cat $GITHUB_WORKSPACE/$DIARY_SH >> feeds.conf.default
+          cat feeds.conf.default
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Load config & defconfig
+        run: |
+          cd openwrt
+          cp $GITHUB_WORKSPACE/$CONFIG_FILE .config
+          make defconfig
+          echo "=== key config check ==="
+          grep -E "DEVICE_redmi_ax5=|luci-app-nikki|mihomo-meta|wpad|ath11k|ipq-wifi-redmi" .config | head -12
+
+      - name: Download packages
+        run: |
+          cd openwrt
+          make download -j$(nproc)
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile firmware
+        id: compile
+        continue-on-error: true
+        timeout-minutes: 360
+        run: |
+          cd openwrt
+          echo -e "$(nproc) thread compile"
+          make -j$(nproc) || make -j1 V=s
+          echo "status=success" >> $GITHUB_OUTPUT
+
+      - name: Check space & list outputs
+        if: always()
+        run: |
+          cd openwrt
+          df -hT
+          echo "=== firmware outputs ==="
+          ls -lh bin/targets/qualcommax/ipq60xx/ 2>/dev/null || echo "no firmware"
+          echo "=== mihomo ipk ==="
+          find bin/packages -name "*mihomo*" 2>/dev/null
+          find bin/packages -name "*nikki*" 2>/dev/null
+          cd bin/targets/qualcommax/ipq60xx 2>/dev/null && sha256sum * 2>/dev/null || true
+
+      - name: Organize outputs
+        if: always()
+        run: |
+          cd openwrt
+          mkdir -p out/firmware out/packages
+          cp -f bin/targets/qualcommax/ipq60xx/*factory.ubi out/firmware/ 2>/dev/null || true
+          cp -f bin/targets/qualcommax/ipq60xx/*sysupgrade.bin out/firmware/ 2>/dev/null || true
+          cp -f bin/targets/qualcommax/ipq60xx/sha256sums out/firmware/ 2>/dev/null || true
+          find bin/packages -name "*mihomo*" -exec cp -f {} out/packages/ \; 2>/dev/null || true
+          find bin/packages -name "*nikki*" -exec cp -f {} out/packages/ \; 2>/dev/null || true
+          cp -f .config out/firmware/config-built.txt 2>/dev/null || true
+          ls -lhR out/
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ax5-openwrt-${{ github.run_id }}
+          path: openwrt/out/
+          retention-days: 30
