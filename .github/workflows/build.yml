@@ -23,7 +23,6 @@ jobs:
 
       - name: Free disk space
         run: |
-          sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo docker image prune --all --force > /dev/null 2>&1 || true
           sudo -E apt-get -y purge azure-cli ghc* zulu* llvm* firefox google* dotnet* powershell openjdk* mysql* php* mongodb* moby* snapd* > /dev/null 2>&1 || true
           sudo -E apt-get -y autoremove --purge > /dev/null 2>&1 || true
