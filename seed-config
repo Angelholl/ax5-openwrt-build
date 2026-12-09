@@ -1,0 +1,51 @@
+# Redmi AX5 (RA67) AP 专用配置 — LibWrt 25.12-nss
+# 目标：dumb AP + LuCI + dropbear + ath11k WiFi；mihomo(nikki) 仅编译 ipk 不入 rootfs
+
+# 目标与设备
+CONFIG_TARGET_qualcommax=y
+CONFIG_TARGET_qualcommax_ipq60xx=y
+CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_redmi_ax5=y
+
+# 固件形态（stock 布局，factory.ubi ≤36MB）
+CONFIG_TARGET_ROOTFS_TARGZ=n
+CONFIG_TARGET_ROOTFS_CPIOGZ=n
+CONFIG_TARGET_ROOTFS_EXT4FS=n
+
+# 无线：wpad-openssl（含 802.11r 漫游支持）+ ath11k（LibWrt 包名 ipq6018）
+CONFIG_PACKAGE_wpad-openssl=y
+# CONFIG_PACKAGE_wpad-basic-openssl is not set
+# CONFIG_PACKAGE_wpad-wolfssl is not set
+CONFIG_PACKAGE_kmod-ath11k-ahb=y
+CONFIG_PACKAGE_ath11k-firmware-ipq6018=y
+CONFIG_PACKAGE_ipq-wifi-redmi_ax5=y
+CONFIG_PACKAGE_iwinfo=y
+CONFIG_PACKAGE_iw=y
+
+# 基础系统（精简但可管理）
+CONFIG_PACKAGE_luci=y
+CONFIG_LUCI_LANG_zh_Hans=y
+CONFIG_PACKAGE_luci-mod-admin-full=y
+CONFIG_PACKAGE_dropbear=y
+CONFIG_PACKAGE_uhttpd=y
+CONFIG_PACKAGE_uhttpd-mod-ubus=y
+CONFIG_PACKAGE_firewall4=y
+CONFIG_PACKAGE_nftables=y
+CONFIG_PACKAGE_dnsmasq-full=y
+# CONFIG_PACKAGE_dnsmasq is not set
+CONFIG_PACKAGE_odhcpd-ipv6only=y
+CONFIG_PACKAGE_opkg=y
+CONFIG_PACKAGE_kmod-nft-offload=y
+
+# mihomo(nikki)：只编译 ipk 供后期装 overlay，不写入 rootfs
+CONFIG_PACKAGE_luci-app-nikki=m
+CONFIG_PACKAGE_mihomo-meta=m
+
+# AP 稳定性：去掉不必要的服务与组件
+# CONFIG_PACKAGE_ppp is not set
+# CONFIG_PACKAGE_ppp-mod-pppoe is not set
+# CONFIG_PACKAGE_samba4 is not set
+# CONFIG_PACKAGE_docker is not set
+# CONFIG_PACKAGE_luci-app-dockerman is not set
+
+# 无线驱动调试关闭，减小体积
+# CONFIG_PACKAGE_kmod-ath11k-debug is not set
