@@ -67,6 +67,26 @@ jobs:
           echo "=== DTS bootargs:"
           grep -n "cma=32M" "$f"
 
+      - name: Ship ath11k autoload-off overlay + enable helper
+        run: |
+          cd openwrt
+          mkdir -p files/etc/modules.d files/root/disabled-ath11k
+          printf '# ath11k autoload disabled pending DMA-CMA live validation\n' > files/etc/modules.d/ath11k
+          printf '# ath11k_ahb autoload disabled pending DMA-CMA live validation\n' > files/etc/modules.d/ath11k-ahb
+          cat > files/root/enable-ath11k.sh <<'EOF'
+          #!/bin/sh
+          # live-probe ath11k; persistence only written when phy appears
+          modprobe ath11k_ahb
+          sleep 25
+          echo "=== dmesg ath11k/cma:"
+          dmesg | grep -iE "ath11k|cma" | tail -25
+          echo "=== phys:"
+          ls /sys/class/ieee80211/
+          EOF
+          chmod +x files/root/enable-ath11k.sh
+          echo "=== overlay files:"
+          ls -la files/etc/modules.d/ files/root/ files/root/enable-ath11k.sh
+
       - name: Update feeds
         run: |
           cd openwrt
