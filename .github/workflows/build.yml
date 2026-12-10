@@ -60,10 +60,21 @@ jobs:
           grep -n "bootargs-append" "$f"
           kc=target/linux/qualcommax/config-6.12
           [ -f "$kc" ] || { echo "FATAL: $kc not found"; exit 1; }
-          grep -q "^CONFIG_CMA=y" "$kc" || echo "CONFIG_CMA=y" >> "$kc"
-          grep -q "^CONFIG_DMA_CMA=y" "$kc" || echo "CONFIG_DMA_CMA=y" >> "$kc"
+          if ! grep -q "^CONFIG_CMA=y" "$kc"; then
+            printf '%s\n' \
+              'CONFIG_CMA=y' \
+              'CONFIG_DMA_CMA=y' \
+              'CONFIG_MIGRATION=y' \
+              'CONFIG_PCP_BATCH_SCALE_MAX=5' \
+              '# CONFIG_KSM is not set' \
+              'CONFIG_DEFAULT_MMAP_MIN_ADDR=4096' \
+              '# CONFIG_MEMORY_FAILURE is not set' \
+              '# CONFIG_CMA_DEBUGFS is not set' \
+              '# CONFIG_CMA_SYSFS is not set' \
+              'CONFIG_CMA_SIZE_MBYTES=0' >> "$kc"
+          fi
           echo "=== kernel CMA config:"
-          grep -nE "CONFIG_(DMA_)?CMA" "$kc"
+          grep -nE "CONFIG_(DMA_)?CMA|CONFIG_MIGRATION|CONFIG_KSM|CONFIG_PCP" "$kc"
           echo "=== DTS bootargs:"
           grep -n "cma=32M" "$f"
 
