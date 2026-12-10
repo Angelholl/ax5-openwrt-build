@@ -47,14 +47,25 @@ jobs:
           echo "=== HEAD ==="
           git log -1 --format="%H %ci %s"
 
-      - name: Patch DTS bootargs (cma for ath11k DMA alloc)
+      - name: Patch DTS bootargs + enable CMA (ath11k DMA fix)
         run: |
           cd openwrt
-          f=$(grep -rl 'coherent_pool=2M' target/linux/qualcommax/ | head -1)
-          echo "patching: $f"
-          [ -n "$f" ] || { echo "DTS file not found"; exit 1; }
-          sed -i 's/coherent_pool=2M"/coherent_pool=2M cma=32M"/' "$f"
+          f=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-xiaomi.dtsi
+          [ -f "$f" ] || { echo "FATAL: $f not found"; exit 1; }
+          if grep -q 'coherent_pool=2M cma=32M' "$f"; then
+            echo "DTS already patched"
+          else
+            sed -i 's/coherent_pool=2M"/coherent_pool=2M cma=32M"/' "$f"
+          fi
           grep -n "bootargs-append" "$f"
+          kc=target/linux/qualcommax/config-6.12
+          [ -f "$kc" ] || { echo "FATAL: $kc not found"; exit 1; }
+          grep -q "^CONFIG_CMA=y" "$kc" || echo "CONFIG_CMA=y" >> "$kc"
+          grep -q "^CONFIG_DMA_CMA=y" "$kc" || echo "CONFIG_DMA_CMA=y" >> "$kc"
+          echo "=== kernel CMA config:"
+          grep -nE "CONFIG_(DMA_)?CMA" "$kc"
+          echo "=== DTS bootargs:"
+          grep -n "cma=32M" "$f"
 
       - name: Update feeds
         run: |
