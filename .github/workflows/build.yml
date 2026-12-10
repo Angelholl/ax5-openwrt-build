@@ -52,10 +52,10 @@ jobs:
           cd openwrt
           f=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-xiaomi.dtsi
           [ -f "$f" ] || { echo "FATAL: $f not found"; exit 1; }
-          if grep -q 'cma=32M' "$f"; then
+          if grep -q 'cma=64M' "$f"; then
             echo "DTS already patched"
           else
-            sed -i 's/swiotlb=1 /swiotlb=16 /; s/coherent_pool=2M"/coherent_pool=2M cma=32M"/' "$f"
+            sed -i 's/swiotlb=1 /swiotlb=16 /; s/coherent_pool=2M"/coherent_pool=2M cma=64M"/' "$f"
           fi
           grep -n "bootargs-append" "$f"
           kc=target/linux/qualcommax/config-6.12
@@ -84,7 +84,7 @@ jobs:
           echo "=== kernel CMA config:"
           grep -nE "CONFIG_(DMA_)?CMA|CONFIG_MIGRATION|CONFIG_KSM|CONFIG_PCP" "$kc"
           echo "=== DTS bootargs:"
-          grep -n "cma=32M" "$f"
+          grep -n "cma=64M" "$f"
           gc=target/linux/generic/config-6.12
           [ -f "$gc" ] && sed -i 's/^# CONFIG_CMA is not set/CONFIG_CMA=y/' "$gc"
           grep -q "^CONFIG_DMA_CMA=y" "$gc" || echo "CONFIG_DMA_CMA=y" >> "$gc"
