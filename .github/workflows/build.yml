@@ -107,6 +107,7 @@ jobs:
           mkdir -p files/etc/modules.d files/root/disabled-ath11k
           printf '# ath11k autoload disabled pending DMA-CMA live validation\n' > files/etc/modules.d/ath11k
           printf '# ath11k_ahb autoload disabled pending DMA-CMA live validation\n' > files/etc/modules.d/ath11k-ahb
+          printf '# ath11k_pci autoload disabled pending DMA-CMA live validation\n' > files/etc/modules.d/ath11k-pci
           cat > files/root/enable-ath11k.sh <<'EOF'
           #!/bin/sh
           # live-probe ath11k; persistence only written when phy appears
