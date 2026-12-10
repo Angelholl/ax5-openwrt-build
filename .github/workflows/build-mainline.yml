@@ -75,6 +75,8 @@ jobs:
           CONFIG_PACKAGE_default-settings=n
           CONFIG_PACKAGE_default-settings-chn=n
           CONFIG_LUCI_SRCDIET=n
+          # udebug 老源码缺 fcntl.h 撞新工具链 -Werror（Run2 实证）；调试工具非必需，禁用
+          # CONFIG_PACKAGE_udebug is not set
           # vendor NSS 卸载栈关闭（dumb AP 无路由卸载需求；eth 数据面由树内 nss-dp 承担）
           CONFIG_PACKAGE_kmod-qca-nss-drv=n
           CONFIG_PACKAGE_kmod-qca-nss-ecm=n
