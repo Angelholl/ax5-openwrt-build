@@ -47,6 +47,15 @@ jobs:
           echo "=== HEAD ==="
           git log -1 --format="%H %ci %s"
 
+      - name: Patch DTS bootargs (cma for ath11k DMA alloc)
+        run: |
+          cd openwrt
+          f=$(grep -rl 'coherent_pool=2M' target/linux/qualcommax/ | head -1)
+          echo "patching: $f"
+          [ -n "$f" ] || { echo "DTS file not found"; exit 1; }
+          sed -i 's/coherent_pool=2M"/coherent_pool=2M cma=32M"/' "$f"
+          grep -n "bootargs-append" "$f"
+
       - name: Update feeds
         run: |
           cd openwrt
