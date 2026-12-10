@@ -77,6 +77,14 @@ jobs:
           grep -nE "CONFIG_(DMA_)?CMA|CONFIG_MIGRATION|CONFIG_KSM|CONFIG_PCP" "$kc"
           echo "=== DTS bootargs:"
           grep -n "cma=32M" "$f"
+          gc=target/linux/generic/config-6.12
+          [ -f "$gc" ] && sed -i 's/^# CONFIG_CMA is not set/CONFIG_CMA=y/' "$gc"
+          grep -q "^CONFIG_DMA_CMA=y" "$gc" || echo "CONFIG_DMA_CMA=y" >> "$gc"
+          grep -q "^CONFIG_CMA_AREAS=" "$gc" || echo "CONFIG_CMA_AREAS=7" >> "$gc"
+          grep -q "^CONFIG_CMA_SIZE_MBYTES=" "$gc" || echo "CONFIG_CMA_SIZE_MBYTES=0" >> "$gc"
+          grep -q "^CONFIG_CMA_SIZE_PERCENTAGE=" "$gc" || echo "CONFIG_CMA_SIZE_PERCENTAGE=0" >> "$gc"
+          echo "=== generic CMA config:"
+          grep -nE "CONFIG_(DMA_)?CMA|CONFIG_CMA_" "$gc" | head -8
 
       - name: Ship ath11k autoload-off overlay + enable helper
         run: |
@@ -127,7 +135,7 @@ jobs:
         run: |
           cd openwrt
           echo -e "$(nproc) thread compile"
-          make -j$(nproc) || make -j1 V=s
+          yes "" 2>/dev/null | make -j$(nproc) || yes "" 2>/dev/null | make -j1 V=s
           echo "status=success" >> $GITHUB_OUTPUT
 
       - name: Check space & list outputs
