@@ -39,8 +39,8 @@ jobs:
           cd openwrt
           # 更新 ucode 包定义，匹配最新 luci 所需的 ucode
           curl -sSL https://raw.githubusercontent.com/openwrt/openwrt/master/package/utils/ucode/Makefile > package/utils/ucode/Makefile
-          # 移除失效与冲突的 feed
-          sed -i '/kenzo/d; /small/d' feeds.conf.default
+          # 移除失效与冲突的 feed（kenzo/small 失效源；nss_packages 上游 k6.6 分支已 404，且本构建关闭 NSS 栈不需要）
+          sed -i '/kenzo/d; /small/d; /nss_packages/d' feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           # libcurl 强制 wolfSSL 后端（规避老 mbedTLS 与 curl 8.x 冲突）
