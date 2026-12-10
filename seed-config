@@ -47,3 +47,6 @@ CONFIG_PACKAGE_kmod-nft-offload=y
 
 # 无线驱动调试关闭，减小体积
 # CONFIG_PACKAGE_kmod-ath11k-debug is not set
+# CONFIG_ATH11K_NSS_SUPPORT is not set
+# CONFIG_ATH11K_MEM_PROFILE_512M is not set
+CONFIG_ATH11K_MEM_PROFILE_256M=y
