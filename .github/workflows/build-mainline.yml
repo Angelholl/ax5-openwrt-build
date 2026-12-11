@@ -86,7 +86,21 @@ jobs:
           # DMA 修复：coherent_pool 8M + cma 16M（主线 ath11k 瘦档案实测配方，biefan 19 轮迭代同款）
           sed -i "s/coherent_pool=2M/coherent_pool=8M cma=16M/g" target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-xiaomi.dtsi
           grep -n "cma=16M" target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-xiaomi.dtsi
-          # 关闭 ath11k monitor/ftm 调试环（省内存）
+          # udebug 源码缺 fcntl.h（Run2/3/4 实证，cmake 内建 -Werror 不吃环境 CFLAGS）：包补丁根治
+          mkdir -p package/libs/udebug/patches
+          cat > package/libs/udebug/patches/010-fcntl.patch << 'PATCH'
+          --- a/lib-ucode.c
+          +++ b/lib-ucode.c
+          @@ -1,6 +1,7 @@
+           #include <math.h>
+          +#include <fcntl.h>
+           #include <libubox/utils.h>
+           #include <libubox/usock.h>
+           #include <libubox/udebug.h>
+           #include <ucode/module.h>
+           #include "udebug-pcap.h"
+          PATCH
+          # 禁用 ath11k monitor/ftm 调试环（省内存）
           mkdir -p package/base-files/files/etc/modules.d
           echo "options ath11k ftm_mode=0" > package/base-files/files/etc/modules.d/ath11k-opt
           # 禁用 LuCI host 端 ucode 预编译
