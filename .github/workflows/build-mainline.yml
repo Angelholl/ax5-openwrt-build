@@ -158,10 +158,11 @@ jobs:
           test -n "$(ls *factory.ubi 2>/dev/null)" || { echo "FATAL: no factory.ubi produced"; exit 1; }
           test -n "$(ls *sysupgrade.bin 2>/dev/null)" || { echo "FATAL: no sysupgrade.bin produced"; exit 1; }
           sha256sum *sysupgrade.bin *factory.ubi > sha256sums
-          cp .config config-built.txt
+          # .config 与 build_dir 都在源码根目录（Run8 实证：此处 cp .config 取不到文件导致 artifact 未上传）
+          cp ../../../../.config config-built.txt
           # 救援通道体积门禁：initramfs 内核解压后必须 ≤ 48MiB（0x41000000 加载区到 0x44000000 FIT 区的窗口）
           echo "=== kernel/initramfs sizes ==="
-          IMGSZ=$(stat -c %s build_dir/target-aarch64_cortex-a53_musl/linux-qualcommax_ipq60xx/Image 2>/dev/null || echo 0)
+          IMGSZ=$(stat -c %s ../../../../build_dir/target-aarch64_cortex-a53_musl/linux-qualcommax_ipq60xx/Image 2>/dev/null || echo 0)
           echo "kernel Image decompressed: $IMGSZ bytes ($((IMGSZ/1024/1024)) MiB)"
           if [ "$IMGSZ" -gt 50331648 ]; then echo "RESCUE_GATE_FAIL: Image > 48MiB, unsafe for tftp-rescue on 128MB device"; fi
           if [ -n "$(ls *initramfs* 2>/dev/null)" ]; then
