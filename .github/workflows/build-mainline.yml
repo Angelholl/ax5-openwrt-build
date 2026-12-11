@@ -100,6 +100,19 @@ jobs:
            #include <ucode/module.h>
            #include "udebug-pcap.h"
           PATCH
+          # rpcd 老源码 switch 缺新 ucode 枚举 STATUS_BREAK（-Werror=switch，Run5 实证）：补 default 分支
+          mkdir -p package/system/rpcd/patches
+          printf '%b\n' \
+          '--- a/ucode.c' \
+          '+++ b/ucode.c' \
+          '@@ -968,4 +968,6 @@' \
+          ' \tswitch (status) {' \
+          '+\tdefault:' \
+          '+\t\tbreak;' \
+          ' \tcase STATUS_OK:' \
+          ' \t\tif (rpc_ucode_script_register(ctx, script))' \
+          > package/system/rpcd/patches/010-switch-default.patch
+          cat package/system/rpcd/patches/010-switch-default.patch
           # 禁用 ath11k monitor/ftm 调试环（省内存）
           mkdir -p package/base-files/files/etc/modules.d
           echo "options ath11k ftm_mode=0" > package/base-files/files/etc/modules.d/ath11k-opt
