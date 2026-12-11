@@ -103,6 +103,9 @@ jobs:
       - name: Compile the Firmware
         run: |
           cd openwrt
+          # 树内老源码包（udebug 等）隐式声明撞新工具链 -Werror：全树放宽该类告警不致命化（Run2/3 实证）
+          sed -i 's/^TARGET_CFLAGS:=/TARGET_CFLAGS:= -Wno-error=implicit-function-declaration /' rules.mk
+          grep -n "Wno-error" rules.mk | head -2
           sudo sh -c "echo \"$PWD/staging_dir/host/lib\" > /etc/ld.so.conf.d/openwrt-host.conf"
           sudo ldconfig || true
           export LD_LIBRARY_PATH="$PWD/staging_dir/host/lib:$PWD/staging_dir/host/lib64:$LD_LIBRARY_PATH"
