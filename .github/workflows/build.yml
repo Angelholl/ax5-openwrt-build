@@ -124,6 +124,7 @@ jobs:
           sed -i '/nss_packages/d' feeds.conf.default
           cat feeds.conf.default
           ./scripts/feeds update -a
+          git -C feeds/luci checkout 10be7a3438e8d6a4b9c3fdcb6321824101f7c1d3 || echo "luci pin skipped"
           ./scripts/feeds install -a
 
       - name: Load config & defconfig
