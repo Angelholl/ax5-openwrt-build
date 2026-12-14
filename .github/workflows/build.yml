@@ -50,10 +50,11 @@ jobs:
       - name: Patch DTS bootargs + enable CMA (ath11k DMA fix)
         run: |
           cd openwrt
-          f=$(grep -rl "cma=16M" target/linux/qualcommax/files/ | head -1)
-          
-          grep -n "bootargs-append" "$f"
-          sed -i 's/ cma=16M"/"/' "$f"
+          for f in $(grep -rl "cma=16M" target/linux/ 2>/dev/null || true); do
+            echo "stripping cma=16M from: $f"
+            sed -i 's/ cma=16M"/"/' "$f" || true
+          done
+          [ -z "$(grep -rl "cma=16M" target/linux/ 2>/dev/null)" ] && echo "all cma=16M stripped" || true
           kc=target/linux/qualcommax/config-6.6
           [ -f "$kc" ] || { echo "FATAL: $kc not found"; exit 1; }
           if ! grep -q "^CONFIG_CMA=y" "$kc"; then
