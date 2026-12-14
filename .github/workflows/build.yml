@@ -52,13 +52,13 @@ jobs:
           cd openwrt
           f=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-xiaomi.dtsi
           [ -f "$f" ] || { echo "FATAL: $f not found"; exit 1; }
-          if grep -q 'cma=48M' "$f"; then
+          if grep -q 'cma=64M' "$f"; then
             echo "DTS already patched"
           else
-            sed -i 's/swiotlb=1 /swiotlb=16 /; s/coherent_pool=2M"/coherent_pool=2M cma=48M"/' "$f"
+            sed -i 's/swiotlb=1 /swiotlb=16 /; s/coherent_pool=2M"/coherent_pool=2M cma=64M"/' "$f"
           fi
           grep -n "bootargs-append" "$f"
-          kc=target/linux/qualcommax/config-6.12
+          kc=target/linux/qualcommax/config-6.6
           [ -f "$kc" ] || { echo "FATAL: $kc not found"; exit 1; }
           if ! grep -q "^CONFIG_CMA=y" "$kc"; then
             printf '%s\n' \
@@ -71,7 +71,7 @@ jobs:
               '# CONFIG_MEMORY_FAILURE is not set' \
               '# CONFIG_CMA_DEBUGFS is not set' \
               '# CONFIG_CMA_SYSFS is not set' \
-              'CONFIG_CMA_SIZE_MBYTES=0' \
+              'CONFIG_CMA_SIZE_MBYTES=64' \
               'CONFIG_CMA_SIZE_PERCENTAGE=0' \
               'CONFIG_CMA_SIZE_SEL_MBYTES=y' \
               '# CONFIG_CMA_SIZE_SEL_PERCENTAGE is not set' \
@@ -84,12 +84,12 @@ jobs:
           echo "=== kernel CMA config:"
           grep -nE "CONFIG_(DMA_)?CMA|CONFIG_MIGRATION|CONFIG_KSM|CONFIG_PCP" "$kc"
           echo "=== DTS bootargs:"
-          grep -n "cma=48M" "$f"
-          gc=target/linux/generic/config-6.12
+          grep -n "cma=64M" "$f"
+          gc=target/linux/generic/config-6.6
           [ -f "$gc" ] && sed -i 's/^# CONFIG_CMA is not set/CONFIG_CMA=y/' "$gc"
           grep -q "^CONFIG_DMA_CMA=y" "$gc" || echo "CONFIG_DMA_CMA=y" >> "$gc"
           grep -q "^CONFIG_CMA_AREAS=" "$gc" || echo "CONFIG_CMA_AREAS=7" >> "$gc"
-          grep -q "^CONFIG_CMA_SIZE_MBYTES=" "$gc" || echo "CONFIG_CMA_SIZE_MBYTES=0" >> "$gc"
+          grep -q "^CONFIG_CMA_SIZE_MBYTES=" "$gc" || echo "CONFIG_CMA_SIZE_MBYTES=64" >> "$gc"
           grep -q "^CONFIG_CMA_SIZE_PERCENTAGE=" "$gc" || echo "CONFIG_CMA_SIZE_PERCENTAGE=0" >> "$gc"
           grep -q "^CONFIG_CMA_SIZE_SEL_MBYTES=y" "$gc" || printf '%s\n' \
             'CONFIG_CMA_SIZE_SEL_MBYTES=y' \
