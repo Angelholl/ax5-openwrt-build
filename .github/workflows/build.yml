@@ -123,6 +123,7 @@ jobs:
       - name: Update feeds
         run: |
           cd openwrt
+          sed -i '/nss_packages/d' feeds.conf.default
           cat feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
