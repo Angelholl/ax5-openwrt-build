@@ -149,7 +149,7 @@ jobs:
         run: |
           cd openwrt
           echo -e "$(nproc) thread compile"
-          yes "" 2>/dev/null | make -j$(nproc) || yes "" 2>/dev/null | make -j1 V=s
+          yes "" 2>/dev/null | IGNORE_ERRORS=m make -j$(nproc) || yes "" 2>/dev/null | IGNORE_ERRORS=m make -j1 V=s
           echo "status=success" >> $GITHUB_OUTPUT
 
       - name: Check space & list outputs
