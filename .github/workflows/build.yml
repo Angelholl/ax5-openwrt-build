@@ -61,11 +61,6 @@ jobs:
             printf '%s\n' \
               'CONFIG_CMA=y' \
               'CONFIG_DMA_CMA=y' \
-              'CONFIG_MIGRATION=y' \
-              'CONFIG_PCP_BATCH_SCALE_MAX=5' \
-              '# CONFIG_KSM is not set' \
-              'CONFIG_DEFAULT_MMAP_MIN_ADDR=4096' \
-              '# CONFIG_MEMORY_FAILURE is not set' \
               '# CONFIG_CMA_DEBUGFS is not set' \
               '# CONFIG_CMA_SYSFS is not set' \
               'CONFIG_CMA_SIZE_MBYTES=32' \
