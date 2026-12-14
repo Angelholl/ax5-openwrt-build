@@ -61,6 +61,9 @@ jobs:
             printf '%s\n' \
               'CONFIG_CMA=y' \
               'CONFIG_DMA_CMA=y' \
+              '# CONFIG_CMA_DEBUG is not set' \
+              '# CONFIG_DMA_RESTRICTED_POOL is not set' \
+              '# CONFIG_MEMORY_FAILURE is not set' \
               '# CONFIG_CMA_DEBUGFS is not set' \
               '# CONFIG_CMA_SYSFS is not set' \
               'CONFIG_CMA_SIZE_MBYTES=32' \
