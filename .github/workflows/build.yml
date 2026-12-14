@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
 
 env:
-  REPO_URL: https://github.com/LiBwrt/LibWrt
-  REPO_BRANCH: 25.12-nss
+  REPO_URL: https://github.com/openwrt/openwrt
+  REPO_BRANCH: 9eb5f5ca34f647f6491678aa0340a4fa13ae9fa2
   CONFIG_FILE: seed-config
 
 permissions:
@@ -42,7 +42,7 @@ jobs:
       - name: Clone LibWrt source
         run: |
           df -hT
-          git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
+          git init openwrt && cd openwrt && git remote add origin $REPO_URL && git fetch --depth 1 origin $REPO_BRANCH && git checkout FETCH_HEAD
           cd openwrt
           echo "=== HEAD ==="
           git log -1 --format="%H %ci %s"
@@ -50,14 +50,10 @@ jobs:
       - name: Patch DTS bootargs + enable CMA (ath11k DMA fix)
         run: |
           cd openwrt
-          f=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-xiaomi.dtsi
-          [ -f "$f" ] || { echo "FATAL: $f not found"; exit 1; }
-          if grep -q 'cma=64M' "$f"; then
-            echo "DTS already patched"
-          else
-            sed -i 's/swiotlb=1 /swiotlb=16 /; s/coherent_pool=2M"/coherent_pool=2M cma=64M"/' "$f"
-          fi
+          f=$(grep -rl "cma=16M" target/linux/qualcommax/files/ | head -1)
+          
           grep -n "bootargs-append" "$f"
+          sed -i 's/ cma=16M"/"/' "$f"
           kc=target/linux/qualcommax/config-6.6
           [ -f "$kc" ] || { echo "FATAL: $kc not found"; exit 1; }
           if ! grep -q "^CONFIG_CMA=y" "$kc"; then
@@ -71,7 +67,7 @@ jobs:
               '# CONFIG_MEMORY_FAILURE is not set' \
               '# CONFIG_CMA_DEBUGFS is not set' \
               '# CONFIG_CMA_SYSFS is not set' \
-              'CONFIG_CMA_SIZE_MBYTES=64' \
+              'CONFIG_CMA_SIZE_MBYTES=32' \
               'CONFIG_CMA_SIZE_PERCENTAGE=0' \
               'CONFIG_CMA_SIZE_SEL_MBYTES=y' \
               '# CONFIG_CMA_SIZE_SEL_PERCENTAGE is not set' \
@@ -84,12 +80,12 @@ jobs:
           echo "=== kernel CMA config:"
           grep -nE "CONFIG_(DMA_)?CMA|CONFIG_MIGRATION|CONFIG_KSM|CONFIG_PCP" "$kc"
           echo "=== DTS bootargs:"
-          grep -n "cma=64M" "$f"
+          grep -rn "cma=" target/linux/qualcommax/files/ | head -3 || true
           gc=target/linux/generic/config-6.6
           [ -f "$gc" ] && sed -i 's/^# CONFIG_CMA is not set/CONFIG_CMA=y/' "$gc"
           grep -q "^CONFIG_DMA_CMA=y" "$gc" || echo "CONFIG_DMA_CMA=y" >> "$gc"
           grep -q "^CONFIG_CMA_AREAS=" "$gc" || echo "CONFIG_CMA_AREAS=7" >> "$gc"
-          grep -q "^CONFIG_CMA_SIZE_MBYTES=" "$gc" || echo "CONFIG_CMA_SIZE_MBYTES=64" >> "$gc"
+          grep -q "^CONFIG_CMA_SIZE_MBYTES=" "$gc" || echo "CONFIG_CMA_SIZE_MBYTES=32" >> "$gc"
           grep -q "^CONFIG_CMA_SIZE_PERCENTAGE=" "$gc" || echo "CONFIG_CMA_SIZE_PERCENTAGE=0" >> "$gc"
           grep -q "^CONFIG_CMA_SIZE_SEL_MBYTES=y" "$gc" || printf '%s\n' \
             'CONFIG_CMA_SIZE_SEL_MBYTES=y' \
@@ -101,7 +97,8 @@ jobs:
           echo "=== generic CMA config:"
           grep -nE "CONFIG_(DMA_)?CMA|CONFIG_CMA_" "$gc" | head -10
 
-      - name: Ship ath11k autoload-off overlay + enable helper
+      - name: (skipped) Ship ath11k autoload-off overlay + enable helper
+          exit 0
         run: |
           cd openwrt
           mkdir -p files/etc/modules.d files/root/disabled-ath11k
