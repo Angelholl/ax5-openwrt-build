@@ -58,6 +58,14 @@
 - **代决内容（v18b2）：** 卫兵锚定 `#include "ipq6018-512m.dtsi"`（含 #include 语法定界，注释不可能命中）。固件内容零改动。
 - **额度说明：** v18→v18b→v18b2 三轮均为测量仪器修正（找错名/错阈值/裸 grep），固件内容自 v18 起未变且逐断言实证正确。若 v18b2 仍红即停（仪器修正上限已到），留分析给 owner。
 
+## D-20261216-02 [PROXY-DECISION] v18b2 正式绿证——CI 阶段收口（无人值守段完结）
+
+- **日期：** 2026-12-16 01:1x（run 49588808469 concluded=success，owner 缺位期间）
+- **判决：** 战役 CMA/512m 时代首个正式绿。三门全绿：KCONF_OK（内核 .config 含 CONFIG_DMA_CMA=y）+ DTB_OK（q6=55M verified, NSS intact, single-tree clean——反编译实断言）+ 镜像门（factory.ubi >10MB）；artifact 25,754,594B 真镜像级。
+- **三轮仪器校准记录：** v18（run 49563331432）真镜像已产出但被误杀（find 名漏 image- 前缀 + 阈值口径错）；v18b（49574973487）DTB 卫兵自匹配假阳；v18b2 清零。固件内容自 v18（a45c770）起零改动——**512m 布局实质上从 v18 起就是对的**。
+- **CI 阶段收口线达成（D-20261215-05 口径）：** 绿证镜像落库 ✓ / artifact 落地核验 ✓（v18 md5 47523178d7c41bf73035d48bab91b815 在台账，v18b2 本体落地中）/ 传输几何预计算 ✓（投递包）/ 有岗会话投递包就绪 ✓。
+- **移交有岗会话：** 按 docs/投递包-2026-12-15-v18.md 执行；验收四条需在岗，无人值守期间盒子未受任何物理接触。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。
