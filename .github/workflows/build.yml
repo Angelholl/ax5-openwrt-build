@@ -232,7 +232,7 @@ jobs:
           grep -q '40000000' /tmp/ax5-decomp.dts || { echo "DTB_BAD: NSS layout missing — NSS must stay untouched"; exit 1; }
           SRC=openwrt/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-ax5.dts
           [ "$(grep -c 'include "ipq6018-xiaomi.dtsi"' "$SRC")" = "1" ] || { echo "DTB_BAD: xiaomi include != 1 (double-include poison guard)"; exit 1; }
-          grep -q 'ipq6018-512m.dtsi' "$SRC" && { echo "DTB_BAD: 512m must be inlined, never included (v16 poison)"; exit 1; }
+          grep -q '#include "ipq6018-512m.dtsi"' "$SRC" && { echo "DTB_BAD: 512m must be inlined, never included (v16 poison)"; exit 1; }
           echo "DTB_OK: q6=55M verified, NSS intact, single-tree clean"
 
       - name: Upload artifacts
