@@ -125,7 +125,8 @@ jobs:
           cat feeds.conf.default
           ./scripts/feeds update -a
           git -C feeds/luci fetch --unshallow || true
-          git -C feeds/luci checkout $(git -C feeds/luci rev-list -1 --before="2024-04-15 13:53:34" HEAD) || echo "luci pin skipped"
+          git -C feeds/luci checkout $(git -C feeds/luci rev-list -1 --before="2024-03-01 00:00:00" HEAD) || echo "luci pin skipped"
+          test -d feeds/luci/applications/luci-app-opkg || { echo "PIN_BAD: luci-app-opkg missing at pinned state"; exit 1; }
           ./scripts/feeds install -a
 
       - name: Load config & defconfig
@@ -150,7 +151,7 @@ jobs:
         run: |
           cd openwrt
           echo -e "$(nproc) thread compile"
-          yes "" 2>/dev/null | IGNORE_ERRORS=1 make -j$(nproc) || yes "" 2>/dev/null | IGNORE_ERRORS=1 make -j1 V=s
+          yes "" 2>/dev/null | IGNORE_ERRORS=m make -j$(nproc) || yes "" 2>/dev/null | IGNORE_ERRORS=m make -j1 V=s
           echo "status=success" >> $GITHUB_OUTPUT
 
       - name: Check space & list outputs
@@ -180,3 +181,8 @@ jobs:
           name: ax5-openwrt-${{ github.run_id }}
           path: openwrt/out/
           retention-days: 30
+
+      - name: Gate on image presence
+        if: always()
+        run: |
+          test -n "$(ls openwrt/out/firmware/*.ubi 2>/dev/null)" || { echo "GATE_FAIL: no factory.ubi produced"; exit 1; }
