@@ -1,0 +1,42 @@
+# 决策日志（AX5 战役）
+
+> 归档规则：owner 拍板 / [PROXY-DECISION] 代决逐条入账；被驳回的代决标 [REVOKED] 保留原文。
+> 前史（D-20261211-01…03 等，含物理内存账修正与 LibWrt 死刑）存于原战役工作区决策日志，原工作区已清，条文以 sess_05e52718 汇总为索引。
+
+---
+
+## D-20261215-01 [拍板] V17+ 迭代主线 = CI 线 + 三道门禁，不建本地内核快速线
+
+- **日期：** 2026-12-15 晚（owner 经 AskUserQuestion 三选项呈报后拍板）
+- **内容：** 坏 DTB / 配置类错误由 CI 门禁（DTB 静态门 + 内核符号门 + 镜像体积门）拦截；接受单轮 CI 周期仍 ~1h 的代价，换取零搭建成本、本轮即可用。本地 buildroot 快速线（分钟级验证、数小时搭建 + 数 GB 磁盘）不建。
+- **后果接受：** 单轮迭代周期维持 50–75 分钟；门禁有效性必须用 v16 坏镜像（红）与 v15 好镜像（绿）双向回放验证。
+- **执行落点：** plans/2026-12-15-v17-提效提准计划.md 任务 1。
+
+## D-20261215-02 [拍板] 战役知识固化落盘仓库 docs/
+
+- **日期：** 2026-12-15 晚（owner 经 AskUserQuestion 拍板）
+- **内容：** 提效提准计划 + 坑位百科（八阶段全量）+ preflight checklist 三件落 `docs/`，交接文档只引用不复述，根治交接快照过时。
+- **落点实况：** 本地无原 ax5 项目目录（原 draft 工作区已清）；仓库经 `gh api` tarball 克隆至 `G:\dev\ax5-openwrt-build`（git 直连与 10808 代理均 schannel 握手失败，gh api 通道正常）。三件已写入：
+  - `docs/plans/2026-12-15-v17-提效提准计划.md`
+  - `docs/坑位百科.md`
+  - `docs/preflight-checklist.md`
+- **后续：** 文件未 commit；owner 审后按提交五步入库。
+
+## D-20261215-03 [拍板] v17 构建监视由计划会话接管（限时）
+
+- **日期：** 2026-12-15 21:29 起（owner 经 AskUserQuestion 拍板）
+- **内容：** run 49545723996（v17，commit `beb8460`，20:59 点火）由制定提效计划的会话后台轮询接管（60s 间隔）；完成后核 artifact 实体并按 preflight 投递决策树走。
+- **时效：** 仅覆盖 v17 这一轮。后台监控不跨会话存活——任何后续会话接手时按 preflight 第 0 节自行核实 run 状态，不得引用本条假定仍有人盯。
+
+## D-20261215-04 [拍板] v18 = 上游 512m 四段 override（Q6 85M→55M），撤 delete-node，NSS 不动
+
+- **日期：** 2026-12-15 22:2x（owner 经 AskUserQuestion 呈报三选项后拍板）
+- **背景：** v17（run 49545723996）判红，尸检实锤：`/delete-node/ &nss_region;` 留下 `nss-common`（ipq6018-nss.dtsi:19 `memory-region = <&nss_region>`，全树唯一引用）悬空引用 → dtc `phandle_references` 拒编译 → `image-ipq6018-ax5.dtb` Error 2 → 42KB 空壳 artifact，门禁正确判红。
+- **内容：** ax5.dts 尾部追加 &rpm_msg_ram/&tz/&smem_region/&q6_region 四段 override（值逐字取自上游 ipq6018-512m.dtsi；实改仅 q6 85M→55M，tz/smem/rpm 与基线同值为对齐上游）；NSS 全不动（NSS 固件 load-addr 0x40000000 硬编码，动它威胁有线网）。可用内存 96→约126MB。同卡捆绑任务 1 门禁加严（不碰固件内容）。
+- **证据：** 基线/512m/xiaomi/nss 四份 dts(i) 逐文件核对（9eb5f5c + torvalds v6.6）；上游 jdc-ax1800-pro 同 SoC 同布局 NSS/有线/ath11k 全活；v16 验尸「85M 布局也挂→毒源是双 include 非尺寸」。
+- **执行通道：** git 四路 TLS 全断后 owner 切节点恢复 git；token 已补 workflow scope（兜底双通道）。
+- **落点：** build.yml v18 commit；push 触发器点火（docs/** 例外不触发）。
+
+## [PROXY-DECISION] 历史代决索引
+
+v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。

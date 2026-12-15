@@ -2,6 +2,11 @@ name: Build Redmi AX5 (RA67) OpenWrt AP
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
 
 env:
   REPO_URL: https://github.com/openwrt/openwrt
@@ -55,8 +60,32 @@ jobs:
             sed -i 's/ cma=16M"/"/' "$f" || true
           done
           [ -z "$(grep -rl "cma=16M" target/linux/ 2>/dev/null)" ] && echo "all cma=16M stripped" || true
-          sed -i '/#include "ipq6018-xiaomi.dtsi"/a /delete-node/ &nss_region;' target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-ax5.dts
-          grep -q 'delete-node. &nss_region' target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-ax5.dts || { echo "DTS_PATCH_BAD: nss_region delete missing"; exit 1; }
+          cat >> target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-ax5.dts <<'EOF'
+
+          /* v18 (D-20261215-04): 256M re-layout per upstream ipq6018-512m.dtsi (jdc-ax1800-pro proven) — Q6 85M->55M, +30MB usable; NSS untouched */
+          &rpm_msg_ram {
+            reg = <0x0 0x00060000 0x0 0x6000>;
+            no-map;
+          };
+
+          &tz {
+            reg = <0x0 0x4a600000 0x0 0x00400000>;
+            no-map;
+          };
+
+          &smem_region {
+            reg = <0x0 0x4aa00000 0x0 0x00100000>;
+            no-map;
+          };
+
+          &q6_region {
+            reg = <0x0 0x4ab00000 0x0 0x03700000>;
+            no-map;
+          };
+          EOF
+          AX5DTS=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-ax5.dts
+          grep -q '&q6_region' "$AX5DTS" || { echo "DTS_PATCH_BAD: 512m overrides missing"; exit 1; }
+          grep -q 'delete-node' "$AX5DTS" && { echo "DTS_PATCH_BAD: delete-node must not ship"; exit 1; }
           echo "=== ax5.dts include chain:"
           grep -n "include" target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-ax5.dts
           kc=target/linux/qualcommax/config-6.6
@@ -100,8 +129,7 @@ jobs:
           echo "=== generic CMA config:"
           grep -nE "CONFIG_(DMA_)?CMA|CONFIG_CMA_" "$gc" | head -10
 
-      - name: (skipped) Ship ath11k autoload-off overlay + enable helper
-          exit 0
+      - name: Ship ath11k autoload-off overlay + enable helper
         run: |
           cd openwrt
           mkdir -p files/etc/modules.d files/root/disabled-ath11k
@@ -128,8 +156,12 @@ jobs:
           sed -i '/nss_packages/d' feeds.conf.default
           cat feeds.conf.default
           ./scripts/feeds update -a
-          git -C feeds/luci fetch --unshallow || true
-          git -C feeds/luci checkout $(git -C feeds/luci rev-list -1 --before="2024-04-15 13:53:34" HEAD) || echo "luci pin skipped"
+          git -C feeds/luci fetch --unshallow || { echo "PIN_BAD: luci unshallow failed"; exit 1; }
+          PIN=$(git -C feeds/luci rev-list -1 --before="2024-04-15 13:53:34" HEAD)
+          [ -n "$PIN" ] || { echo "PIN_BAD: no luci commit before 2024-04-15 13:53:34"; exit 1; }
+          git -C feeds/luci checkout "$PIN" || { echo "PIN_BAD: luci checkout failed"; exit 1; }
+          echo "=== luci pin (expect 10be7a3438… @ 2024-04-15):"
+          git -C feeds/luci log -1 --format="%H %ci"
           grep -rl "luci-app-opkg" feeds/luci/collections/ 2>/dev/null | xargs -r sed -i '/luci-app-opkg/d'
           grep -rq "luci-app-opkg" feeds/luci/collections/ && { echo "PATCH_BAD: collections still reference luci-app-opkg"; exit 1; }
           test -d feeds/luci/libs/rpcd-mod-luci || { echo "PIN_BAD: rpcd-mod-luci missing"; exit 1; }
@@ -152,13 +184,11 @@ jobs:
 
       - name: Compile firmware
         id: compile
-        continue-on-error: true
         timeout-minutes: 360
         run: |
           cd openwrt
           echo -e "$(nproc) thread compile"
-          yes "" 2>/dev/null | IGNORE_ERRORS=m make -j$(nproc) || yes "" 2>/dev/null | IGNORE_ERRORS=m make -j1 V=s
-          echo "status=success" >> $GITHUB_OUTPUT
+          yes "" 2>/dev/null | IGNORE_ERRORS=1 make -j$(nproc) || yes "" 2>/dev/null | IGNORE_ERRORS=1 make -j1 V=s
 
       - name: Check space & list outputs
         if: always()
@@ -180,6 +210,31 @@ jobs:
           cp -f .config out/firmware/config-built.txt 2>/dev/null || true
           ls -lhR out/
 
+      - name: Gate on kernel CMA config
+        if: always()
+        run: |
+          KC=$(find openwrt/build_dir -path '*linux-qualcommax_ipq60xx/linux-6.6.27/.config' 2>/dev/null | head -1)
+          [ -n "$KC" ] || { echo "KCONF_BAD: kernel .config not found"; exit 1; }
+          grep -q '^CONFIG_DMA_CMA=y' "$KC" || { echo "KCONF_BAD: CONFIG_DMA_CMA missing"; exit 1; }
+          grep -q '^CONFIG_CMA=y' "$KC" || { echo "KCONF_BAD: CONFIG_CMA missing"; exit 1; }
+          echo "KCONF_OK: $KC"
+
+      - name: Gate on AX5 DTB integrity
+        if: always()
+        run: |
+          N=$(find openwrt/build_dir -name 'ipq6018-ax5.dtb' 2>/dev/null | wc -l)
+          [ "$N" = "1" ] || { echo "DTB_BAD: expected exactly 1 ipq6018-ax5.dtb, got $N"; exit 1; }
+          DTB=$(find openwrt/build_dir -name 'ipq6018-ax5.dtb' 2>/dev/null | head -1)
+          dtc -I dtb -O dts -o /tmp/ax5-decomp.dts "$DTB" || { echo "DTB_BAD: decompile failed"; exit 1; }
+          grep -q '4ab00000' /tmp/ax5-decomp.dts || { echo "DTB_BAD: q6 base 0x4ab00000 missing"; exit 1; }
+          grep -q '3700000' /tmp/ax5-decomp.dts || { echo "DTB_BAD: q6 size != 55M (0x03700000)"; exit 1; }
+          grep -q '5500000' /tmp/ax5-decomp.dts && { echo "DTB_BAD: q6 still 85M (0x05500000)"; exit 1; }
+          grep -q '40000000' /tmp/ax5-decomp.dts || { echo "DTB_BAD: NSS layout missing — NSS must stay untouched"; exit 1; }
+          SRC=openwrt/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-ax5.dts
+          [ "$(grep -c 'include "ipq6018-xiaomi.dtsi"' "$SRC")" = "1" ] || { echo "DTB_BAD: xiaomi include != 1 (double-include poison guard)"; exit 1; }
+          grep -q 'ipq6018-512m.dtsi' "$SRC" && { echo "DTB_BAD: 512m must be inlined, never included (v16 poison)"; exit 1; }
+          echo "DTB_OK: q6=55M verified, NSS intact, single-tree clean"
+
       - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -192,3 +247,5 @@ jobs:
         if: always()
         run: |
           test -n "$(ls openwrt/out/firmware/*.ubi 2>/dev/null)" || { echo "GATE_FAIL: no factory.ubi produced"; exit 1; }
+          SZ=$(stat -c%s openwrt/out/firmware/*factory.ubi | head -1)
+          [ "${SZ:-0}" -gt 20000000 ] || { echo "GATE_FAIL: factory.ubi only ${SZ:-0} bytes — artifact shell, not a firmware"; exit 1; }
