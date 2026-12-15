@@ -55,6 +55,10 @@ jobs:
             sed -i 's/ cma=16M"/"/' "$f" || true
           done
           [ -z "$(grep -rl "cma=16M" target/linux/ 2>/dev/null)" ] && echo "all cma=16M stripped" || true
+          sed -i 's|#include "ipq6018-xiaomi.dtsi"|#include "ipq6018-xiaomi.dtsi"\n#include "ipq6018-512m.dtsi"|' target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-ax5.dts
+          grep -q "ipq6018-512m.dtsi" target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-ax5.dts || { echo "DTS_PATCH_BAD: 512m include missing"; exit 1; }
+          echo "=== ax5.dts include chain:"
+          grep -n "include" target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6018-ax5.dts
           kc=target/linux/qualcommax/config-6.6
           [ -f "$kc" ] || { echo "FATAL: $kc not found"; exit 1; }
           if ! grep -q "^CONFIG_CMA=y" "$kc"; then
