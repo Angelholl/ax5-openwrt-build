@@ -125,8 +125,10 @@ jobs:
           cat feeds.conf.default
           ./scripts/feeds update -a
           git -C feeds/luci fetch --unshallow || true
-          git -C feeds/luci checkout $(git -C feeds/luci rev-list -1 --before="2024-03-01 00:00:00" HEAD) || echo "luci pin skipped"
-          test -d feeds/luci/applications/luci-app-opkg || { echo "PIN_BAD: luci-app-opkg missing at pinned state"; exit 1; }
+          git -C feeds/luci checkout $(git -C feeds/luci rev-list -1 --before="2024-04-15 13:53:34" HEAD) || echo "luci pin skipped"
+          grep -rl "luci-app-opkg" feeds/luci/collections/ 2>/dev/null | xargs -r sed -i '/luci-app-opkg/d'
+          grep -rq "luci-app-opkg" feeds/luci/collections/ && { echo "PATCH_BAD: collections still reference luci-app-opkg"; exit 1; }
+          test -d feeds/luci/libs/rpcd-mod-luci || { echo "PIN_BAD: rpcd-mod-luci missing"; exit 1; }
           ./scripts/feeds install -a
 
       - name: Load config & defconfig
