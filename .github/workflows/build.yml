@@ -124,6 +124,7 @@ jobs:
           sed -i '/nss_packages/d' feeds.conf.default
           cat feeds.conf.default
           ./scripts/feeds update -a
+          git -C feeds/luci fetch --unshallow || true
           git -C feeds/luci checkout $(git -C feeds/luci rev-list -1 --before="2024-04-15 13:53:34" HEAD) || echo "luci pin skipped"
           ./scripts/feeds install -a
 
