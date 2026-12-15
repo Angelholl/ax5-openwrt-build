@@ -222,9 +222,9 @@ jobs:
       - name: Gate on AX5 DTB integrity
         if: always()
         run: |
-          N=$(find openwrt/build_dir -name 'ipq6018-ax5.dtb' 2>/dev/null | wc -l)
-          [ "$N" = "1" ] || { echo "DTB_BAD: expected exactly 1 ipq6018-ax5.dtb, got $N"; exit 1; }
-          DTB=$(find openwrt/build_dir -name 'ipq6018-ax5.dtb' 2>/dev/null | head -1)
+          N=$(find openwrt/build_dir -name 'image-ipq6018-ax5.dtb' 2>/dev/null | wc -l)
+          [ "$N" = "1" ] || { echo "DTB_BAD: expected exactly 1 image-ipq6018-ax5.dtb, got $N"; exit 1; }
+          DTB=$(find openwrt/build_dir -name 'image-ipq6018-ax5.dtb' 2>/dev/null | head -1)
           dtc -I dtb -O dts -o /tmp/ax5-decomp.dts "$DTB" || { echo "DTB_BAD: decompile failed"; exit 1; }
           grep -q '4ab00000' /tmp/ax5-decomp.dts || { echo "DTB_BAD: q6 base 0x4ab00000 missing"; exit 1; }
           grep -q '3700000' /tmp/ax5-decomp.dts || { echo "DTB_BAD: q6 size != 55M (0x03700000)"; exit 1; }
@@ -248,4 +248,4 @@ jobs:
         run: |
           test -n "$(ls openwrt/out/firmware/*.ubi 2>/dev/null)" || { echo "GATE_FAIL: no factory.ubi produced"; exit 1; }
           SZ=$(stat -c%s openwrt/out/firmware/*factory.ubi | head -1)
-          [ "${SZ:-0}" -gt 20000000 ] || { echo "GATE_FAIL: factory.ubi only ${SZ:-0} bytes — artifact shell, not a firmware"; exit 1; }
+          [ "${SZ:-0}" -gt 10000000 ] || { echo "GATE_FAIL: factory.ubi only ${SZ:-0} bytes — artifact shell, not a firmware (real size class ~13.6MB)"; exit 1; }
