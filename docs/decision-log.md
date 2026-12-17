@@ -66,6 +66,27 @@
 - **CI 阶段收口线达成（D-20261215-05 口径）：** 绿证镜像落库 ✓ / artifact 落地核验 ✓（v18 md5 47523178d7c41bf73035d48bab91b815 在台账，v18b2 本体落地中）/ 传输几何预计算 ✓（投递包）/ 有岗会话投递包就绪 ✓。
 - **移交有岗会话：** 按 docs/投递包-2026-12-15-v18.md 执行；验收四条需在岗，无人值守期间盒子未受任何物理接触。
 
+## D-20261217-01 [拍板] v19 战役计划 v2 拍板——证据驱动三阶段案 + NSS 埋墙 + HRO-1 回应
+
+- **日期：** 2026-12-17 上午（owner 经 AskUserQuestion 拍板；接档会话 sess_630573f5 完成全史复盘后呈报）
+- **背景：** v18b2 收官后验收③④卡在无线激活挂死 bug（Runs A–D 四重实证）。本会话复盘 V1–V16 台账 + v17→v18b2 CI 过程 + 12-16 救援全程 + 12-17 晨实验记录，完成盒子取证能力实机探测与 decision-critic 独立评议，整合出 v19 计划 v2。
+- **拍板内容：**
+  1. v19 计划 v2 批准：Phase 0 阶梯取证（主战，零重刷）→ Phase 1 取证构建（后备，不与修复捆绑）→ Phase 2 证据驱动单变量修复 → Phase 3 加严验收（≥3 次冷启动 + 真实客户端流量 soak ≥60min 默认服务态 + SAE 实测 + radio 常态化另拍板）。
+  2. Phase 0 上限：≤60 分钟 owner 时间 / ≤3 次断电；暂不点火 CI（是否点 Phase 1 取证构建视 Phase 0 证据）。
+  3. **NSS 方向埋墙**（owner：根据进度追踪多次导致系统崩溃卡死，已试过很多次）；复活条件 = 取证出现指向 NSS 的硬证据（panic trace / SysRq 转储含 NSS 符号），届时动作限构建层定向变量，不做活体 rmmod。
+  4. HRO-1 四点回应：①采纳——`CONFIG_ATH11K_MEM_PROFILE_256M` 为死符号（config-built.txt 0 命中，seed-config 死行，审计项）；②复议后驳回——#26142 错配假设不成立，三重实证：钉点 `ipq6018-xiaomi.dtsi:237` 设 `qcom,ath11k-fw-memory-mode = <1>`（gh api 取证）+ live DT `soc@0/wifi@c000000` 属性在位 + dmesg「FW memory mode: 1」×4 轮探针；本机 = 55M q6 + mode 1 = #26142 修复后配对，「补 DTS 一行」候选作废；③采纳——wpad 实为 basic-mbedtls 2024.03.09~695277a5-r1（opkg 实证），seed-config 的 wpad-openssl 意图未进构建（配置意图泄漏，审计项；SAE 能力 Phase 3 实测）；④采纳——无 STACKTRACE 下 SysRq-t/w 拿不到调用栈、BREAK 换手丢捕获窗口，改盒内 wd.sh 看守 + /proc/sysrq-trigger 方案。
+- **关键新证据（serial.log 考古）：** Run B 挂死进程还原——09:37:26 `uci 启用双频+wifi up` → 09:37:39 phy0-ap0 FORWARDING（激活成功）→ 09:37:57 加 .9 别名 → 09:38:01 串口残字符 → 30s 静默 → 09:38:31 watchdog0 pretimeout → 硬复位（零 panic 打印）→ PBL→SBL1→U-Boot 完整恢复。失败两深度确立（B=硬挂 WDT 救 / C,D=软挂 netifd 阻塞）；.9 别名 = 加速因子嫌疑非必要条件；本机暖复位不卡 SBL1（#24601 预警降级为 fallback 规则）。
+- **候选池 v2（Phase 2，证据驱动排序）：** ① backport/ath11k 驱动更新（置顶——模块为 backport v6.6.15-base + 2024-04 pin 补丁）② hostapd/wpad 配置层 ③ 内存账（挂死前内存衰减则启用；cma= 来源待核，若在 env 则 fw_setenv 零重刷）④ firmware 版本（上游无替代版本，末位）⑤ 内核点位（最低——评议调研 6.6.y 无 vdev 激活挂死直接对应修复）⑥ NSS（埋墙）。
+- **后果接受：** owner 时间盒 ≤60min/断电 ≤3 次，超限停手汇报转 Phase 1；每次复现挂死消耗一次断电循环；Phase 1 取证构建清单 = STACKTRACE（必选）+ SOFT/HARDLOCKUP_DETECTOR + WQ_WATCHDOG + kmod-ath11k-debug/dyndbg + KCONF 门禁同步（PSTORE_RAM 因 DTB/内存账代价单独论证，不默认纳入）。
+
+## D-20261217-02 [拍板] v19a 点火——q6 40M + fw-memory-mode=2 DTB 单变量（+15MB headroom）
+
+- **日期：** 2026-12-17 12:06（owner 经 AskUserQuestion 拍板「立即点火」）
+- **背景：** Phase 0 取证定案无线挂死根因 = 内存耗尽轴（D-20261217-01 + serial.log 完整取证）：ath11k 探针耗 ~72-74MB（SUnreclaim slab 25-31MB + CMA 已用 12.5MB + 内核结构，用户态 RSS <2MB）→ 停服务后 available 85-88MB 跌至 ~14MB < DMA min 水位 16MB → OOM 风暴 → 硬挂 → WDT 复位。face(b) ×2 受控复现（AP 激活后 53-87s 死亡；完整 OOM 记录：logd unix_stream_connect 触发，受害者 rpcd，页缓存归零 227 页）。双 radio 激活更脆（C/D 挂死在激活期），单 radio 激活 2/2 成功后仍内存死。
+- **拍板内容：** v19a = 单 DTB 变量：`&q6_region` 0x03700000→0x02800000（上游 ipq6018-256m.dtsi 原值，基址 0x4ab00000 不变，40M 止于 0x4d300000 与 etr/m3 区无碰撞）+ `&wifi` 追加 `qcom,ath11k-fw-memory-mode = <2>`（cmiot/256M 板实证配对，覆盖 xiaomi.dtsi:237 的 <1>）→ +15MB headroom（探针后 ~29MB，脱离 16MB 死亡带）。DTB 门禁断言同步（40M 在/55M 无/85M 无/mode=2 在 + 源级 mode-2 卫兵）。NSS 不动（D-20261215-04）；256m 布局的 nss_region 8M（再 +8MB）列为后备杠杆需另行拍板。
+- **后果接受：** CI ~1h 无人值守；投递走 sysupgrade 网络路（小文件探针并行验证中，全链路待干净重启态验证）；若 v19a 上机仍挂 → 下一杠杆优先序 = 水位线旋钮（运行时 sysctl=16384 ≠ bootargs 6144，来源待查，零重刷）→ nss 8M → consumption 侧 instrumented；验收复测 = 探针 → 单 radio AP → ≥60min 稳定 + 双频 sae-mixed。
+- **并行取证（不阻塞 CI）：** 水位线旋钮实测、/sys/kernel/slab（255 cache，SLUB sysfs 可用）31MB 分解、投递探针。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。
