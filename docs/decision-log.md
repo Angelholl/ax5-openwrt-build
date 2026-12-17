@@ -87,6 +87,17 @@
 - **后果接受：** CI ~1h 无人值守；投递走 sysupgrade 网络路（小文件探针并行验证中，全链路待干净重启态验证）；若 v19a 上机仍挂 → 下一杠杆优先序 = 水位线旋钮（运行时 sysctl=16384 ≠ bootargs 6144，来源待查，零重刷）→ nss 8M → consumption 侧 instrumented；验收复测 = 探针 → 单 radio AP → ≥60min 稳定 + 双频 sae-mixed。
 - **并行取证（不阻塞 CI）：** 水位线旋钮实测、/sys/kernel/slab（255 cache，SLUB sysfs 可用）31MB 分解、投递探针。
 
+## D-20261217-03 [战果归档] v19a 绿证 + 刷入 + 上机验证 + ④自证——无线激活挂死 bug 结构性修复达成
+
+- **日期：** 2026-12-17 14:00（执行归档；决策依据 D-20261217-02）
+- **CI 绿证：** run 49973770271（commit 94b3784，12:12 点火 → 13:15 success，63min）。产物：factory.ubi 13,631,488B md5 `f8ee9382099c7f633d1d2a256b7e357c`；sysupgrade.bin 12,892,947B md5 `97f6aa7c115e90d82cdbbf112b709594`；sha256sums 双 OK；落地 `G:\dev\ax5-artifacts\v19a\`。
+- **投递通道重构实证：** 盒子 Linux 态网络可达（Run B 实证延续）→ ssh key（ed25519 campaign 专用）+ cat 管道投递 12.9MB 分钟级完成，md5 两端一致；scp 死路（盒端无 scp 二进制/SFTP 子系统）；4.5h 串口 mm 流降级为 U-Boot 态 fallback。
+- **刷入：** uci 关双频 → reboot 干净态 → ssh 管道投递 → md5 门 → `sysupgrade -T` RC=0 → `sysupgrade -n`（子 shell 后台发射，ssh 断连为预期）。一次成功。
+- **上机验证全绿：** ① Memory 150912K/262144K（v18b2=135584K，**+15328K 结构铁证**）、reserved 86656K、MemTotal 177088K、CMA 基址迁移 0x4e000000；② 探针 **FW memory mode: 2**（mode-2 落地铁证）+ phy0/phy1 + **零 -12/-110**（验收①②在 v19a 延续）；③ 探针后 available **24MB**（v18b2 同期 14MB）> 16MB 水位地板——**无旋钮活路打开**；④ 双频 sae-mixed AP（OpenWrt 5G HE80 + OpenWrt-24G 2.4G HE20，口令 OpenWrt-ax5-v19）**无旋钮上线成功**（AP-ENABLED ×2，激活后 available 20.8MB > 地板）；⑤ 全服务态（DHCP/LuCI/NTP）available 23.4MB，soak 9min+ 零 OOM/零 WDT（v18b2 同配置 53-87s 必死）。
+- **④ PC 端到端自证：** ping .9 0ms + LuCI 登录通过（盒日志实锤：`luci: accepted login on / for root from 192.168.100.242`；GET 403 为 LuCI 登录页状态码怪癖，POST 302 + 内容渲染正常）。
+- **旋钮角色更新：** v19a 下旋钮（min_free_kbytes=8192）从「修复」降级为「全服务态余量保险」——双频无旋钮已高于地板；全服务+双频态建议保留旋钮垫底。持久化方案（init 脚本）待 owner 对「radio 常态化」拍板后落地。
+- **待办：** ③ owner 手机双频连接验收（DHCP 已恢复，自动获取）；长 soak（+20min 哨兵在挂）；收尾归档（坑位百科增补 + 接档文档更新 + 旋钮持久化）。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。
