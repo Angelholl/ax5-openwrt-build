@@ -189,10 +189,10 @@ KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
   grep -qx 'CONFIG_TARGET_ipq60xx_ipq60xx_32=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
   grep -q '^CONFIG_TARGET_SUBTARGET="ipq60xx_32"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
   grep -qx 'CONFIG_USE_MUSL=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
-  grep -qx 'CONFIG_GCC_USE_VERSION_7=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+  grep -qx 'CONFIG_GCC_VERSION="7\.5\.0"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
   grep -qx 'CONFIG_ARCH="arm"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
   ```
-  依据：QSDK 空 defconfig 默认落 64 位 generic 子目标，种子必须显式锁 ipq60xx_32（rmoyulong scripts_build.sh L148–163 实证）；libc=musl 与 gcc 7.5.0 为树默认（toolchain/Config.in 默认 LIBC_USE_MUSL、gcc/Config.in 默认 GCC_USE_VERSION_7，评议核实），故种子不写而以断言验证；树内可能自带提交态 .config，本步无条件覆写。`rc` 记录+内容门禁=不吞错。**顶层 .config 严禁出现任何 `CONFIG_KERNEL_*`**——它们只被 glue 内核配置管线消费，本路线根本不跑该管线，写了也无效且误导后人。核对：DEFCONF 断言全过。
+  依据：QSDK 空 defconfig 默认落 64 位 generic 子目标，种子必须显式锁 ipq60xx_32（rmoyulong scripts_build.sh L148–163 实证）；libc=musl 与 gcc 7.5.0 为树默认，故种子不写而以断言验证（地面真值 .config 符号形态：CONFIG_USE_MUSL=y 布尔与 CONFIG_GCC_VERSION="7.5.0" 字符串——初稿「GCC_USE_VERSION_7」系把内核层数字形态 CONFIG_GCC_VERSION=70500 误推成顶层布尔符号，run 1 DEFCONF_BAD 根因修正，见 D-20261219-01 补记）；树内可能自带提交态 .config，本步无条件覆写。`rc` 记录+内容门禁=不吞错。**顶层 .config 严禁出现任何 `CONFIG_KERNEL_*`**——它们只被 glue 内核配置管线消费，本路线根本不跑该管线，写了也无效且误导后人。核对：DEFCONF 断言全过。
 - [ ] **A9 下载源码包**（预期 5–10 分钟）：
   ```bash
   make -C openwrt-a download -j8
@@ -483,7 +483,7 @@ python -I kernel/tools/build_fit.py --kernel-blob FILE --dtb FILE --timestamp 17
 6. **[P2] 第三方 action 钉 SHA 加固**：本计划沿用仓库现行 tag 写法（理由见 T2 骨架段）；后续加固项 = checkout/upload-artifact/free-disk-space 换 commit SHA 钉点，独立小改动，不阻塞本计划。
 7. **G4 门禁判据偏弱**（owner 2026-12-19 定首跑维持现状）：vermagic「至少 1 个模块相符」即过，而非全部相符；`GATES_PASS` 行已输出 `vermagic=<命中>/<总数>`，PC 侧模块比对可兜底；首跑数据出来后再决定是否收紧为全部相符（若源码树自带预编译 .ko 的 vermagic 不同，收紧后首跑会红，故先观测）。
 
-**已关闭**（评审 P1 收口）：原"CONFIG_LIBC=musl 种子行"开放项——由 A8 的 `CONFIG_USE_MUSL=y`/`CONFIG_GCC_USE_VERSION_7=y`/`CONFIG_ARCH="arm"` 断言与 P-A gcc 串断言关闭（树默认即 musl + gcc 7.5.0，评议核实 Config.in）；原"vmlinux 体积"开放项——由 vmlinux.gz（gzip -n）方案关闭。
+**已关闭**（评审 P1 收口）：原"CONFIG_LIBC=musl 种子行"开放项——由 A8 的 `CONFIG_USE_MUSL=y`/`CONFIG_GCC_VERSION="7.5.0"`/`CONFIG_ARCH="arm"` 断言与 P-A gcc 串断言关闭（树默认即 musl + gcc 7.5.0；符号形态经地面真值 .config 核实，见 D-20261219-01 补记）；原"vmlinux 体积"开放项——由 vmlinux.gz（gzip -n）方案关闭。
 
 ## 自审五查记录
 

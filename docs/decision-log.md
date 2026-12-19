@@ -126,6 +126,12 @@
   - **固件入仓新规**：「固件允许保留在公开仓留痕」，范围 = 仅 v20 重建产物：每树 11 文件中 9 件入 `artifacts/v20/<run_id>/tree-<a|b>/`；`vmlinux.gz` 与 `modules.tar.gz`（预计超 GitHub 单文件 100MB 限制）只入 sha256、文件留 PC；单文件 ≥50MB 的不入仓；原厂件、历次固件镜像、含凭据的敏感件（如 `mtd20-full.bin`）不入仓。
   - **G4 门禁**：首跑维持现状（vermagic"至少 1 个相符"即过），数据出来后再定。
 
+- **run 1 失败与根因修正（2026-12-19；会话 B 排查；修正与本补记同笔提交）：**
+  - **症状**：run `50476374967`（attempt 1，18:29 点火）双树于 ~4 分钟同红于 `A8/B8 Seed config` 步，失败族 `DEFCONF_BAD` 同签名——系统性，非单树构建问题。
+  - **根因**：A8/B8 五条 DEFCONF 断言之第 4 条 `CONFIG_GCC_USE_VERSION_7=y` 引用顶层 .config 不存在的符号。地面真值 = xmb505 `Redmi-AX5` @ `fa6134e5` 提交态 .config（282,014B/7,220 行）：顶层 gcc 版本符号为字符串形态 `CONFIG_GCC_VERSION="7.5.0"`，`GCC_USE_VERSION_7` 全文零命中；其余四断言（TARGET_ipq60xx_ipq60xx_32 / TARGET_SUBTARGET="ipq60xx_32" / USE_MUSL=y / ARCH="arm"）地面真值均在且有效，失败 run 的 grep 顺序执行（①②③过、④红）佐证。计划原依据「gcc/Config.in 默认 GCC_USE_VERSION_7，评议核实」系把内核层数字形态误推成顶层布尔形态——归档 config 的 G6 锚 `CONFIG_GCC_VERSION=70500`（数字）真实有效（归档实证），顶层 .config 却用字符串形态 `"7.5.0"`，两层同名根异形态。
+  - **修正（单变量）**：工作流 A8/B8 两处断言改为 `grep -qx 'CONFIG_GCC_VERSION="7\.5\.0"'`；计划 A8 三处同步（断言/依据/已关闭项注记）。G6 内核层锚（CONFIG_CC_IS_GCC=y / CONFIG_GCC_VERSION=70500）归档实证有效零改动；其余四断言地面真值核对有效零改动。
+  - **后续**：本修正本地提交；push 与 run 2 再点火须 owner 明示（红线）。run 2 若同签名再红触发计划 5.12 两连败即停。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。

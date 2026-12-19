@@ -81,7 +81,7 @@ jobs:
           grep -qx 'CONFIG_TARGET_ipq60xx_ipq60xx_32=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
           grep -q '^CONFIG_TARGET_SUBTARGET="ipq60xx_32"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
           grep -qx 'CONFIG_USE_MUSL=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
-          grep -qx 'CONFIG_GCC_USE_VERSION_7=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+          grep -qx 'CONFIG_GCC_VERSION="7\.5\.0"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
           grep -qx 'CONFIG_ARCH="arm"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
 
       - name: A9 Download sources
@@ -339,7 +339,7 @@ jobs:
           grep -qx 'CONFIG_TARGET_ipq60xx_ipq60xx_32=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
           grep -q '^CONFIG_TARGET_SUBTARGET="ipq60xx_32"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
           grep -qx 'CONFIG_USE_MUSL=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
-          grep -qx 'CONFIG_GCC_USE_VERSION_7=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+          grep -qx 'CONFIG_GCC_VERSION="7\.5\.0"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
           grep -qx 'CONFIG_ARCH="arm"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
 
       - name: B9 Download sources
