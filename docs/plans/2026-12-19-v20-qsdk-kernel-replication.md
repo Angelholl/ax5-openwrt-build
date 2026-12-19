@@ -59,7 +59,7 @@ gh run download ×2 → python -I compare_build.py ×2 → 报告 md+json + 阈�
 
 1. 单变量：本计划**只新增文件**——不改 `build.yml`、`build-mainline.yml`、`seed-config`、`diy-part1.sh`；构建过程中**不改两棵候选树的任何源文件**。运行时输入位（对树文件的覆写/新增不算"改源码"，全部在此记账）：内核 `.config`、`.scmversion`、树 A 顶层 `.config`、`version.date`、`version`、归一化 scratch 目录 `rstrip-tree-<a|b>-<ks|noks>/`（工作区根，artifact 之外，不上传）、`env/`、`tmp/`；树 B 的 `rm -rf .git` 亦属可复现性操作在此记账。
 2. 禁假绿三件套：关键步骤禁 `continue-on-error`、禁 `|| true` 吞错；每步 `run` 块以 `set -euo pipefail` 开头；取管道 rc 用变量或避免 `grep -q`/`grep -m1`/`head` 挂在管道尾（SIGPIPE+pipefail 误杀，rmoyulong §30）；日志收集步用 `if: always()` 不算吞错。
-3. CI 仓库不得入二进制：仓库只收纯文本（kernel-config.txt、报告 md、summary 文本）；原厂件与重建产物全留 PC。归档目录 `G:\dev\ax5-tools\phase0-extract-20261219\` 只读，绝不写入。
+3. CI 仓库入仓的二进制**仅限 v20 重建产物**（owner 2026-12-19 新规「固件允许保留在公开仓留痕」，范围 = 仅 v20 产物）：每树产物 11 文件中，预计超过 GitHub 单文件 100MB 限制的 `vmlinux.gz` 与 `modules.tar.gz` 只入 sha256（已在 `summary.txt`）、文件留 PC；其余 9 件随 5.10 提交到 `artifacts/v20/<run_id>/tree-<a|b>/`，单文件 ≥50MB（GitHub 告警线）的不入仓、改记 sha256。原厂件、历次固件镜像仍全留 PC；含凭据的敏感件（如 `mtd20-full.bin`）永不入仓。归档目录 `G:\dev\ax5-tools\phase0-extract-20261219\` 只读，绝不写入。
 4. v20 锚 commit message；提交 = Conventional 前缀 + 中文描述 + 正文 `verify:` 与 `Refs: D-…`（CI 仓 docs/decision-log.md 编号惯例 `D-YYYYMMDD-NN`）。push 前走五步（secret 扫描→提交→三查→push 前远程核对→push 后 ls-remote），**push 须 owner 明示**。
 5. 盯 run 纪律（preflight §0）：点火后第一动作核实 run 实时状态；排队 >10min 查 `gh run view <id> --json jobs`，jobs 空=僵尸 run，取消重派；预计完成点 ±5min 必检；出结果先验 artifact 实体再谈结论。
 6. 两连败即停：同一失败签名连续两跑红即停火尸检，尸检结论入 decision-log 后才允许第三跑；双 job 拓扑下"一树红一树绿"不算连败，红树尸检、绿树数据照收。
@@ -444,14 +444,14 @@ python -I kernel/tools/build_fit.py --kernel-blob FILE --dtb FILE --timestamp 17
 
 **步骤：**
 
-- [ ] **5.1 本地预验**：T3/T4 全部 unittest 在 PC 跑绿（含 `V20_ARCHIVE_DIR` 归档回填）；`python -c "import yaml; yaml.safe_load(open('.github/workflows/kernel-replicate.yml'))"` 与 A3 的 grep 断言在本地仓库复跑绿。核对：0 失败。
+- [ ] **5.1 本地预验**：T3/T4 全部 unittest 在 PC 跑绿（含 `V20_ARCHIVE_DIR` 归档回填）；`python -c "import yaml; yaml.safe_load(open('.github/workflows/kernel-replicate.yml'))"` 与 A3 的 grep 断言在本地仓库复跑绿。核对：0 失败。（**已完成 2026-12-19**：全量 unittest 23 项带归档变量零跳过；YAML 解析与 A3 自检在真工作流上实跑通过。）
 - [ ] **5.2 首次提交（不 push）**：secret 扫描（`git diff --cached | grep -iE 'token|secret|password|BEGIN .*KEY'` 零命中；本工作流无 secrets）；先在 `docs/decision-log.md` 追加 **D-20261219-01**（v20 立项：依据 DEC-20261219-06/07、双树钉点、门禁清单、**G0 候选阈值档与失败出口全文预登记**、owner 点火前确认门），使提交 `Refs:` 有实锚。提交两笔：
   1. `feat: v20 双树 QSDK 内核零增量复刻——计划、归档 config 入库与 CI 工作流`（计划文件 + kernel/phase0 + workflow + decision-log D-20261219-01）
   2. `feat: v20 PC 端保真比对与 FIT 重建工具`（T3+T4 四文件）
-  正文均含 `verify: unittest N tests OK（本地）` 与 `Refs: D-20261219-01`。三查：`git log --stat`、`git status` 干净、diff 无意外文件。commit message 锚 v20。核对：两 commit 在本地 main。
-- [ ] **5.3 push（owner 明示门）**：push 前远程核对（`gh api repos/Angelholl/ax5-openwrt-build/commits/main --jq .sha` 与本地基线一致、远端无新提交）；push 后 `git ls-remote origin main` 复核 HEAD。push 连吃 GitHub 500 → 切本地代理线路再试（坑位百科第六章）。核对：ls-remote = 本地 HEAD。
-- [ ] **5.4 owner 确认 G0 阈值档（点火硬前置）**：AskUserQuestion 一题，选项 = 预登记档全文（推荐项标注）/调整档值/暂缓点火；未确认不进 5.5。核对：确认记录在案。
-- [ ] **5.5 点火**：`gh workflow run kernel-replicate.yml -R Angelholl/ax5-openwrt-build --ref main`；15 秒后 `gh run list --repo Angelholl/ax5-openwrt-build --workflow kernel-replicate.yml -L1` 取 run_id，`gh run view <id> --json status,jobs` 确认两个 job 均已创建。核对：run 在跑且 jobs ≥2。
+  正文均含 `verify: unittest N tests OK（本地）` 与 `Refs: D-20261219-01`。三查：`git log --stat`、`git status` 干净、diff 无意外文件。commit message 锚 v20。核对：两 commit 在本地 main。（**已完成 2026-12-19**：`32132f2`、`3ae1306`，另加 code-review 修复笔 `45ace83` 与本笔。）
+- [ ] **5.3 push（owner 明示门）**：push 前远程核对（`gh api repos/Angelholl/ax5-openwrt-build/commits/main --jq .sha` 与本地基线一致、远端无新提交）；push 后 `git ls-remote origin main` 复核 HEAD。push 连吃 GitHub 500 → 切本地代理线路再试（坑位百科第六章）。核对：ls-remote = 本地 HEAD。（**已获 owner 授权 2026-12-19**，执行会话在第四笔提交后 push。）
+- [ ] **5.4 owner 确认 G0 阈值档（点火硬前置）**：AskUserQuestion 一题，选项 = 预登记档全文（推荐项标注）/调整档值/暂缓点火；未确认不进 5.5。核对：确认记录在案。（**已完成 2026-12-19**：owner 经 AskUserQuestion 确认预登记档。）
+- [ ] **5.5 点火**：`gh workflow run kernel-replicate.yml -R Angelholl/ax5-openwrt-build --ref main`；15 秒后 `gh run list --repo Angelholl/ax5-openwrt-build --workflow kernel-replicate.yml -L1` 取 run_id，`gh run view <id> --json status,jobs` 确认两个 job 均已创建。核对：run 在跑且 jobs ≥2。（**owner 已授权 2026-12-19**：「本会话只 push；点火由新会话执行」——接档会话 push 复核通过后直接执行本步，无需再问。）
 - [ ] **5.6 盯 run（双 job 并行，总时长锚 60–95 分钟；锚点换算自 A/B 步骤预期）**：
   - +10min：仍 queued → `gh run view <id> --json jobs`，jobs 空 = 僵尸 run，取消重派一次；再僵尸按事故处理。
   - +35min：`gh run view <id> --json jobs,steps`——预期两 job 均已过 A/B9（download）或正在 tools/toolchain。
@@ -467,19 +467,21 @@ python -I kernel/tools/build_fit.py --kernel-blob FILE --dtb FILE --timestamp 17
   python -I kernel\tools\compare_build.py --rebuilt G:\dev\ax5-tools\v20-rebuild\2026-12-19\tree-b --archive G:\dev\ax5-tools\phase0-extract-20261219 --tree b --out G:\dev\ax5-tools\v20-rebuild\2026-12-19\reports
   ```
   核对：两份 md+json 生成，g0_tier_check 七项布尔齐全。
-- [ ] **5.9 结论落档**：比对报告的文本结论（g0_summary 表、g0_tier_check 分项判定对照预登记档、四类差异计数、差异清单全文、banner 白名单说明）写入 `docs/kernel-replication-v20-tree-a.md` 与 `-tree-b.md`（纯文本，禁二进制入仓）；`docs/decision-log.md` 追加 **D-20261219-02**（v20 G0 数据归档：两树数据并列、阈值档判定结果、已知差异白名单、Refs 指向 ax5-tools DEC-20261219-06/07）。核对：三文件落盘、无二进制。
-- [ ] **5.10 第二次提交（不 push）**：`docs: v20 G0 保真数据报告（双树）`，正文 `verify: 门禁 GATES_PASS a/b + 下载 sha256 对账全等 + g0_tier_check 七项在案` + `Refs: D-20261219-02`；五步全走（同 5.3，含远程核对与 ls-remote 复核）；push 需 owner 明示。核对：同 5.3。
+- [ ] **5.9 结论落档**：比对报告的文本结论（g0_summary 表、g0_tier_check 分项判定对照预登记档、四类差异计数、差异清单全文、banner 白名单说明）写入 `docs/kernel-replication-v20-tree-a.md` 与 `-tree-b.md`（纯文本）；`docs/decision-log.md` 追加 **D-20261219-02**（v20 G0 数据归档：两树数据并列、阈值档判定结果、已知差异白名单、Refs 指向 ax5-tools DEC-20261219-06/07）。核对：三文件落盘。
+- [ ] **5.9b 产物入仓留痕**（owner 2026-12-19 新规，范围见全局约束 3）：`mkdir -p artifacts/v20/<run_id>/tree-<a|b>`，把 5.7 下载目录里除 `vmlinux.gz`、`modules.tar.gz` 外的 9 件复制进去（Image、config-final.txt、System.map、Module.symvers、modules-rstrip.tar.gz、modules-rstrip-noks.tar.gz、ko-list.txt、summary.txt、build-log.tar.gz），逐件核对 sha256 与 `summary.txt` 一致；单文件 ≥50MB 的不入仓、在该目录放 `<文件名>.sha256` 代替；两个超限件留 `G:\dev\ax5-tools\v20-rebuild\<日期>\tree-<a|b>\`（sha256 已在 `summary.txt`）。只入实际产出的树；红树的失败产物是否入仓在尸检时定。`git add` 只写显式路径。核对：入仓清单与 sha256 对账无差。
+- [ ] **5.10 第二次提交（不 push）**：`feat: v20 G0 保真数据报告（双树）+ 重建产物入仓留痕`（两份报告 md + D-20261219-02 + `artifacts/v20/<run_id>/`），正文 `verify: 门禁 GATES_PASS a/b + 下载 sha256 对账全等 + g0_tier_check 七项在案` + `Refs: D-20261219-02`；五步全走（同 5.3，含远程核对与 ls-remote 复核）；push 需 owner 明示。核对：同 5.3。
 - [ ] **5.11 回报 owner**（AskUserQuestion 选项形式逐项呈报，≤4 题/次）：双树 g0_tier_check 结论与择优建议、是否进入下一计划（收益内核）。核对：呈报记录在案。
 - [ ] **5.12 两连败分支**：同一失败签名连续两跑红 → 停火；尸检 = 失败步名 + 退出码 + 日志尾部 50 行 + 涉及钉点清单 → 写入 decision-log 新 D 条目 → 修正方案重新走单变量评审后才许第三跑。单树红单树绿不触发本条（只尸检红树）。核对：尸检条目在案。
 
 ## 开放项
 
-1. **[P0，唯一 P0 开放项] G0 阈值档待 owner 确认**：候选档已预登记（5.2 D-20261219-01 与 T3 同文），5.4 点火前 AskUserQuestion 确认；未确认不点火。
+1. **G0 阈值档**（**已关闭**：owner 2026-12-19 经 AskUserQuestion 确认预登记档，见 `docs/decision-log.md` D-20261219-01 的 owner 追认记录）。
 2. **G5 阈值校准观测**（原"=m 147 项 [140,160]"改写）：硬门禁仅下限 KO_N ≥120，不设硬上限；首跑记录 `config_m_count` 与 `ko_count` 实测关系入 summary；若红或显著偏离，阈值修正须 owner 确认。
 3. **树 B 来源仓**（保留备案）：DEC-07 原文为 CodeLinaro GitLab `clo/qsdk/oss/kernel/linux-ipq-5.4`，本计划按任务书用 GitHub 镜像 `CodeLinaro-mirror/...`，同分支同钉 sha（d4b74ee3…），等价性由 sha 钉点保证。
 4. **宿主 json-c GCC14 选项**（保留备案，rmoyulong §28）：本路径只跑 tools/install + toolchain/install + 内核直编，不进 package/hostpkg 编译层，预期不触发；若两连败命中，修正 = 删克隆树内一行 + decision-log 记账（构建环境适配，非源码增量）。
 5. **dtbs 不构建**（保留）：两树手工步只 `Image modules`（不含 KERNELNAME 里的 dtbs/zImage），避开 rmoyulong §33 全量 dtbs 编译雷区；FIT 全链路（含本机 dtb 重建）属后续计划。
 6. **[P2] 第三方 action 钉 SHA 加固**：本计划沿用仓库现行 tag 写法（理由见 T2 骨架段）；后续加固项 = checkout/upload-artifact/free-disk-space 换 commit SHA 钉点，独立小改动，不阻塞本计划。
+7. **G4 门禁判据偏弱**（owner 2026-12-19 定首跑维持现状）：vermagic「至少 1 个模块相符」即过，而非全部相符；`GATES_PASS` 行已输出 `vermagic=<命中>/<总数>`，PC 侧模块比对可兜底；首跑数据出来后再决定是否收紧为全部相符（若源码树自带预编译 .ko 的 vermagic 不同，收紧后首跑会红，故先观测）。
 
 **已关闭**（评审 P1 收口）：原"CONFIG_LIBC=musl 种子行"开放项——由 A8 的 `CONFIG_USE_MUSL=y`/`CONFIG_GCC_USE_VERSION_7=y`/`CONFIG_ARCH="arm"` 断言与 P-A gcc 串断言关闭（树默认即 musl + gcc 7.5.0，评议核实 Config.in）；原"vmlinux 体积"开放项——由 vmlinux.gz（gzip -n）方案关闭。
 

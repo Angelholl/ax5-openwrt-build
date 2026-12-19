@@ -117,7 +117,14 @@
   - 比对工具只出分项布尔 `g0_tier_check`（七项），汇总 PASS / FAIL 判定权在落档与 owner。
 - **后果接受：** 计划放行为代决，owner 事后驳回优先（驳回 = 回滚本地提交，远端无变更）；CI 仓 push 与工作流点火均停在 owner 明示门前；首跑单次墙钟 60–95 分钟；一树红一树绿时绿树数据照收，红树走尸检。
 - **v 号：** v20（DEC-20261219-07 暂定，owner 可改；只影响 commit message 与 artifact 名前缀）。
-- **Refs：** ax5-tools `docs/decision-log.md` DEC-20261219-06 / 07 / 08 / 09；`docs/plans/2026-12-19-v20-qsdk-kernel-replication.md`。
+- **Refs：** ax5-tools `docs/decision-log.md` DEC-20261219-06 / 07 / 08 / 09 / 10；`docs/plans/2026-12-19-v20-qsdk-kernel-replication.md`。
+- **owner 追认与拍板（2026-12-19 17:5x，经 AskUserQuestion 两批逐项选择；全文见 ax5-tools DEC-20261219-10）：**
+  - **追认**：DEC-20261219-09 代决全部追认，连同代决之后的两处改动（计划 3 处文档勘误；比对工具 banner 段③收紧为"仅 REVISION 允许不同"并计入 `banner_three_segments_equal`、损坏输入 fail-closed，提交 `45ace83`）；v 号定为 v20。本条标题中的 [PROXY-DECISION] 自此视同 owner 拍板。
+  - **G0 阈值档**：确认**预登记档**（上文全文，含"段③仅 REVISION 可不同"）；`config_same_ratio` 维持计划公式（分母含探测型，完美复刻 = 0.9983）。点火硬前置已满足。
+  - **push**：授权把本地提交 push 到公开仓 main（执行会话在第四笔提交后执行）。
+  - **点火**：owner 选"本会话只 push；点火由新会话执行"——接档会话在 push 复核通过后直接点火，无需再问。
+  - **固件入仓新规**：「固件允许保留在公开仓留痕」，范围 = 仅 v20 重建产物：每树 11 文件中 9 件入 `artifacts/v20/<run_id>/tree-<a|b>/`；`vmlinux.gz` 与 `modules.tar.gz`（预计超 GitHub 单文件 100MB 限制）只入 sha256、文件留 PC；单文件 ≥50MB 的不入仓；原厂件、历次固件镜像、含凭据的敏感件（如 `mtd20-full.bin`）不入仓。
+  - **G4 门禁**：首跑维持现状（vermagic"至少 1 个相符"即过），数据出来后再定。
 
 ## [PROXY-DECISION] 历史代决索引
 
