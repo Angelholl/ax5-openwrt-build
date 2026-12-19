@@ -98,6 +98,27 @@
 - **旋钮角色更新：** v19a 下旋钮（min_free_kbytes=8192）从「修复」降级为「全服务态余量保险」——双频无旋钮已高于地板；全服务+双频态建议保留旋钮垫底。持久化方案（init 脚本）待 owner 对「radio 常态化」拍板后落地。
 - **待办：** ③ owner 手机双频连接验收（DHCP 已恢复，自动获取）；长 soak（+20min 哨兵在挂）；收尾归档（坑位百科增补 + 接档文档更新 + 旋钮持久化）。
 
+## D-20261219-01 [PROXY-DECISION] v20 立项——双树 QSDK 5.4.213 内核零增量复刻（G0 候选阈值档预登记；计划放行为代决，待 owner 追认）
+
+- **日期：** 2026-12-19 午后（计划放行 = owner 缺位期间 decision-proxy 四门代决，见 ax5-tools `docs/decision-log.md` DEC-20261219-09；push / G0 档确认 / 点火三项**未代决**，待 owner 明示）
+- **背景：** 路线 A（QSDK 5.4.213 外科手术重建）立项；owner 拍板执行参数（ax5-tools DEC-20261219-07：构建环境 = GitHub Actions；两树并行零增量复刻；U-Boot 不动；测试载体 = mtd20 但上机不在本计划）；v20 实施计划评议打回后修订稿复审通过（DEC-20261219-08），执行会话预检 + 评议补入勘误 E1–E11（37 处，计划文末"自审五查记录·第三轮"在案）。本阶段止于"G0 保真数据报告"——不碰盒子、U-Boot 保持原样；mtd20 上机、收益内核、用重建 Image 打 FIT 属后续计划。
+- **内容（以 `docs/plans/2026-12-19-v20-qsdk-kernel-replication.md` 为准）：**
+  1. 双树钉点：树 A = `xmb505/ax5-32bit-wrt` @ `Redmi-AX5` 提交 `fa6134e5c4a373a95e6da603adb35f34ae11b14e`（含 `qca/src/linux-5.4` = 5.4.213 与 gcc 7.5.0 / musl 工具链配方）；树 B = `CodeLinaro-mirror/qsdk_oss_kernel_linux-ipq-5.4` @ `NHSS.QSDK.12.2` 提交 `d4b74ee3b5f65dcd6f26797eab957846ab03b3ad`（内核源码）。两 job（`tree-a` / `tree-b`）并行、互不依赖，各自用树 A 克隆件自建工具链。
+  2. 配置注入 = 权威直接注入：`touch .scmversion` → 归档 config（`kernel/phase0/kernel-config.txt`，md5 `37109a0fd17168b53157baf1bf74c5cc`，4730 行 / 121,955 字节）逐字节覆写内核 `.config` → 内核自身 make 跑 `olddefconfig` → `Image modules`；不经过 OpenWrt glue 内核配置管线（防 `CONFIG_KERNEL_*` 默认值翻写归档 config）。
+  3. 可复现性钉点：`SOURCE_DATE_EPOCH=1712832132`；`KBUILD_BUILD_USER=mosheng`；`KBUILD_BUILD_HOST=mosheng`；`KBUILD_BUILD_VERSION=0`；`KBUILD_BUILD_TIMESTAMP="Thu Apr 11 10:42:12 2024"`；`KERNELRELEASE=5.4.213`；树 A 顶层 `version.date=1712832132` 与 `version=r0-76823685b`（钉 gcc pkgversion 与 banner 第③段）。
+  4. 门禁清单：CI 侧 G1–G6（产物齐 / 内核版本 / banner 三段 / 模块数 ≥120 / REVISION 与 gcc 串 / config 编译器锚）；失败族 PIN_BAD / DEFCONF_BAD / TC_TOOLS_BAD / TC_BAD / KD_BAD / CFG_MD5_BAD / DL_BAD / TS_BAD / SELF_CHECK_BAD / RSTRIP_BAD / REV_BAD / G1–G6。产物布局 11 文件：Image、vmlinux.gz、config-final.txt、System.map、Module.symvers、modules.tar.gz、modules-rstrip.tar.gz、modules-rstrip-noks.tar.gz、ko-list.txt、summary.txt、build-log.tar.gz。
+  5. 模块比对口径：原厂归档 .ko 是 OpenWrt rstrip（`scripts/strip-kmod.sh`）处理后的安装态模块，比对基准 = 重建侧经同一脚本归一化的主变体包 `modules-rstrip.tar.gz`（`KEEP_SYMBOLS=1`）；原样包与副变体包只出对照数据，不进判定。
+- **G0 候选阈值档（预登记；点火前须 owner 确认，未确认不点火）：**
+  - 模块：树内同名模块逐字节一致率 ≥95%（分母 = matched 同名树内模块数，且 matched ≥100）
+  - config：值差（剔除探测型）≤20；archive_only / rebuilt_only（剔除探测型）各 ≤10
+  - Image：字节数差 ≤8B；去除 banner 行后的可打印字符串差集 = 0
+  - banner：段①②④逐字相等；仅段③ OpenWrt GCC 7.5.0 r0-[0-9a-f]+ 允许不同
+  - 失败出口：任一项低于档 = 判"异源" → 该树否决 → 重新选树复议（ax5-tools DEC-20261219-06 D1）
+  - 比对工具只出分项布尔 `g0_tier_check`（七项），汇总 PASS / FAIL 判定权在落档与 owner。
+- **后果接受：** 计划放行为代决，owner 事后驳回优先（驳回 = 回滚本地提交，远端无变更）；CI 仓 push 与工作流点火均停在 owner 明示门前；首跑单次墙钟 60–95 分钟；一树红一树绿时绿树数据照收，红树走尸检。
+- **v 号：** v20（DEC-20261219-07 暂定，owner 可改；只影响 commit message 与 artifact 名前缀）。
+- **Refs：** ax5-tools `docs/decision-log.md` DEC-20261219-06 / 07 / 08 / 09；`docs/plans/2026-12-19-v20-qsdk-kernel-replication.md`。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。
