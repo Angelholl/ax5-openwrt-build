@@ -144,6 +144,21 @@
 - **verify：** 树 B 产物字节级核验（build-log extract-cert 成功痕迹、config-final 十锚、.ko vermagic 字节与生产一致）；YAML 解析过；check_workflow CHECK_PASS（selftest 18/18）；unittest 23 项 OK 零跳过；凭据扫描零命中（五形态模式）；生产/树 B .ko vermagic 字节对照一致。
 - **Refs：** ax5-tools `docs/decision-log.md` DEC-20261219-13（尸检主记录）；D-20261219-01（run 1 补记）；run `50497669076`；commit `805c12a`。
 
+## D-20261219-03 [G0 数据归档] v20 run 3 双树全绿——G0 保真比对归档：双树三项保真档全低于档 = 异源判定（失败出口：否决 → 重新选树复议，owner 5.11 追认）；报告+入仓+第二笔提交同批
+
+- **日期：** 2026-12-20 凌晨（run 3 绿证 2026-12-19 23:56；ID 续 12-19 战役序列 = 计划 5.9 预登记锚，落档时间跨午夜）
+- **run 3：** `50504110123`（attempt 1，headSha=`4e3d53f`，23:19 点火）双树全绿 36min18s——D-20261219-02 两处勘误同 run 实证生效（树 A 过 A13 = extract-cert 链接修复；树 B 过 B16 Gates = VM_TARGET 尾空格勘误）。
+- **5.7 对账（PASS）：** 双树产物经代理线取回 PC `v20-rebuild/2026-12-19/tree-a|tree-b`（包 106,028,032B / 106,036,006B）；本地重算 sha256 与 summary.txt 逐行对账 = **全一致**（含 vmlinux.gz 解压 sha：tree-a 解压 124,253,020B / tree-b 124,275,128B），11/11 文件齐 ×2 树。
+- **5.8 比对（compare_build.py ×2，REPORT_OK）：** g0_tier_check 七项双树一致——✓：matched_ge_100（131）/ config_diff_le_20（1）/ only_sets_le_10（A: 2·1，B: 3·3）/ banner_three_segments_equal（段③两侧同为 r0-76823685b 形态，violations 无）；✗：**module_rate_ge_95（0/131 = 0.0%）/ image_size_diff_le_8（A: −3,328B，B: −3,200B）/ nonbanner_string_diff_eq_0（A: 95/62，B: 67/79）**。
+  - config：same_ratio A=0.9972（value_diff 1 = CONFIG_PLUGIN_HOSTCC "g++"→""；archive_only 2 = GCC_PLUGINS/QCOM_SOC_NETSTANDBY；rebuilt_only 1 = QTI_HW_KEY）、B=0.9964（archive_only 3 = DIAG_MHI/DIAG_OVER_PCIE/GCC_PLUGINS；rebuilt_only 3 = QCOM_QDSS_BRIDGE/QTI_HW_KEY/USB_QCOM_KS_BRIDGE）。
+  - 模块（**双树统计完全相同**）：matched=131、all_equal=0、non_code_only=61（代码节逐字节一致，仅 .rel.*/.strtab/.symtab 层差异）、code_diff=70、archive_only=23、rebuilt_only=14。
+- **判定（落档侧，按预登记档失败出口）：** 三项保真档（模块 ≥95% / Image ≤8B / 字符串差集 = 0）双树全低于档 → **双树异源** → 按 DEC-20261219-06 D1 失败出口：该树否决 → 重新选树复议（owner 5.11 议；追认/调整权在 owner）。
+- **系统性信号（供复议）：** ①双树模块统计完全相同 + 双树 Image 仅差 128B → 两镜像树（xmb505 vendor 镜像 vs CodeLinaro OSS）源码近同；②61/131 模块代码节与生产逐字节一致（编译产物层同构）→ 差异集中于链接器/归一化层（.rel/.symtab/.strtab）+ 70 模块代码差 + Image ~3.2KB 系统性短缺 + 生产独有字符串族（PLL_MODE/PCIe license/TZ-NONCE/SoC Binding 等）→ **疑似重建环境侧系统性缺口**（Nwrt glue 标志/归一化口径/工具链构建差异）——单独重新选树未必能过 G0，建议先诊断轮（取样解剖 0% 一致率性质）再定选树方向。
+- **入仓（5.9b，owner 新规）：** `artifacts/v20/50504110123/tree-a|tree-b/` = 每树 9 件（Image、config-final.txt、System.map、Module.symvers、modules-rstrip.tar.gz、modules-rstrip-noks.tar.gz、ko-list.txt、summary.txt、build-log.tar.gz），合计 25MB；逐件 cmp 与源字节一致 + sha256 与 summary.txt 对账（5.7 已核）；vmlinux.gz（67.7MB×2）/modules.tar.gz（32MB×2）只入 sha256 记于 summary.txt、文件留 PC；无单件 ≥50MB。
+- **报告：** `docs/kernel-replication-v20-tree-a.md` / `-tree-b.md` = 比对工具全报告 + 落档判定节（预登记档逐项判定 + 失败出口判定 + 数据注记）。
+- **verify：** 5.7 对账 PASS（双树 11/11 + sha 全一致）+ REPORT_OK ×2 + 入仓 cmp 全字节一致 + 凭据扫描 50 命中人工复核清零（全为内核构建词汇——网络栈符号名 26 / 配置注释 2 / 符号名 22，词表对账 26+2+22=50 闭合；凭证形态模式零命中）+ run 3 双 job success（门禁 fail-closed 设计 = GATES_PASS a/b）。
+- **Refs：** ax5-tools DEC-20261219-13（尸检+补记1/2）、DEC-20261220-01（战役侧收口落档）；D-20261219-01/02；run `50504110123`；commit `4e3d53f`。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。
