@@ -154,8 +154,7 @@ jobs:
             KBUILD_HAVE_NLS=no KBUILD_BUILD_USER=mosheng KBUILD_BUILD_HOST=mosheng \
             KBUILD_BUILD_VERSION=0 KBUILD_BUILD_TIMESTAMP="Thu Apr 11 10:42:12 2024" \
             KERNELRELEASE=5.4.213 CONFIG_SHELL=/bin/bash cmd_syscalls= \
-            HOSTCFLAGS="-O2 -I$PWD/openwrt-a/staging_dir/host/include -Wall -Wmissing-prototypes -Wstrict-prototypes" \
-            HOST_LOADLIBES="-L$PWD/openwrt-a/staging_dir/host/lib" \
+            HOSTCFLAGS="-O2 -Wall -Wmissing-prototypes -Wstrict-prototypes" \
             Image modules -j"$(nproc)" 2>&1 | tee log-a-image.txt
 
       - name: A14 Collect + summary
@@ -241,7 +240,7 @@ jobs:
           grep -aq '#0 SMP PREEMPT Thu Apr 11 10:42:12 2024' "$OUT/Image" || { echo G3_BAD; exit 1; }
           grep -qx 'CONFIG_CC_IS_GCC=y' "$OUT/config-final.txt" || { echo G6_BAD; exit 1; }
           grep -qx 'CONFIG_GCC_VERSION=70500' "$OUT/config-final.txt" || { echo G6_BAD; exit 1; }
-          VM_TARGET='5.4.213 SMP preempt mod_unload ARMv7 p2v8'; VM_OK=0; VM_N=0
+          VM_TARGET='5.4.213 SMP preempt mod_unload ARMv7 p2v8 '; VM_OK=0; VM_N=0
           while IFS= read -r f; do
             v=$(modinfo -F vermagic "$KD/${f#./}" 2>/dev/null) || continue
             VM_N=$((VM_N+1)); [ "$v" = "$VM_TARGET" ] && VM_OK=$((VM_OK+1))
@@ -507,7 +506,7 @@ jobs:
           grep -aq '#0 SMP PREEMPT Thu Apr 11 10:42:12 2024' "$OUT/Image" || { echo G3_BAD; exit 1; }
           grep -qx 'CONFIG_CC_IS_GCC=y' "$OUT/config-final.txt" || { echo G6_BAD; exit 1; }
           grep -qx 'CONFIG_GCC_VERSION=70500' "$OUT/config-final.txt" || { echo G6_BAD; exit 1; }
-          VM_TARGET='5.4.213 SMP preempt mod_unload ARMv7 p2v8'; VM_OK=0; VM_N=0
+          VM_TARGET='5.4.213 SMP preempt mod_unload ARMv7 p2v8 '; VM_OK=0; VM_N=0
           while IFS= read -r f; do
             v=$(modinfo -F vermagic "$KD/${f#./}" 2>/dev/null) || continue
             VM_N=$((VM_N+1)); [ "$v" = "$VM_TARGET" ] && VM_OK=$((VM_OK+1))

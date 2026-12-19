@@ -132,6 +132,18 @@
   - **修正（单变量）**：工作流 A8/B8 两处断言改为 `grep -qx 'CONFIG_GCC_VERSION="7\.5\.0"'`；计划 A8 三处同步（断言/依据/已关闭项注记）。G6 内核层锚（CONFIG_CC_IS_GCC=y / CONFIG_GCC_VERSION=70500）归档实证有效零改动；其余四断言地面真值核对有效零改动。
   - **后续**：本修正本地提交；push 与 run 2 再点火须 owner 明示（红线）。run 2 若同签名再红触发计划 5.12 两连败即停。
 
+## D-20261219-02 [尸检勘误] v20 run 2 双树红尸检——树 A = staging 旧 OpenSSL 头遮蔽致 extract-cert 链接失败；树 B = G4 门禁串 VM_TARGET 缺尾空格（仪器勘误）；勘误包随本条目提交
+
+- **日期：** 2026-12-19 深夜（run 2 终态 22:40 → 尸检收口；会话 C；owner 呈报未应答，勘误 = 主模型直做依 DEC-11 先例，push/run 3 仍停 owner 明示门）
+- **run 2：** run `50497669076`（attempt 1，headSha=`805c12a`，22:15 点火）双树 ~25min 红：Tree B `B16 Gates` exit 1（`G4_BAD: vermagic 0/148`）、Tree A `A13 Build Image + modules` exit 2（`scripts/extract-cert` 链接失败：`undefined reference to OPENSSL_add_all_algorithms_noconf / ERR_load_crypto_strings`）。签名与 run 1（DEFCONF_BAD）不同、两树互异 → 计划 5.12「同签名两连败」即停未触发。run 1 修正实证有效（双树过 A8/B8 种子断言进入深度构建）。
+- **树 A 根因（锁定——构建日志+机制链实证）：** `CONFIG_SYSTEM_TRUSTED_KEYRING=y`（归档 config 4421 行）→ scripts/Makefile:25 令 extract-cert 为两树必建 hostprog；A13 `HOSTCFLAGS` 含 `-I$PWD/openwrt-a/staging_dir/host/include` → staging 旧 OpenSSL 头遮蔽系统头（runner ubuntu-22.04 = OpenSSL 3.0.2，两符号 3.0 已移除）→ extract-cert.c 的 1.x 时代 API 编译成遗留函数引用 → `CRYPTO_LIBS`（pkg-config/-lcrypto → 系统 3.x）链接 undefined。**树 B 构建日志实证**：B14 同 config 门、无 `-I`，`HOSTCC scripts/extract-cert` 构建成功仅余 OpenSSL 3.0 弃用警告——A/B 唯一实质差异 = `-I` 行；A13 另行的 `HOST_LOADLIBES` = 死变量（全构建系统零消费者，实证检索）。定性 = 构建环境适配（宿主环境漂移），零源码改动。
+- **树 B 根因（锁定——字节级）：G4 门禁串勘误，非保真问题。** 生产原厂 .ko（rom-tree/extracted arptable_filter.ko）原始 .modinfo 字节 = `vermagic=5.4.213 SMP preempt mod_unload ARMv7 p2v8 \x00`（含尾空格；DEC-04 记录的目标串已修剪）；workflow 门禁 VM_TARGET（两处）无尾空格（字节实证）。树 B 实测 .ko（modules-rstrip 两取样）vermagic 字节与生产逐字节一致；config-final 锚 ARM_PATCH_PHYS_VIRT=y / CPU_32v7=y / THUMB2 未设 → vermagic 宏链必产 "p2v8 "（宏自带尾空格）→ VM_TARGET 对一切忠实复刻必 0/N = 测量仪器缺陷（v18b/v18b2 仪器修正先例，不占败额度）。树 B run 2 数据其余全绿（G1/G2/G3/G6 过、ko_count=148、config_m_count=147），为有效复刻证据。
+- **勘误包（本提交，单变量 ×2，零源码/零 config/零 G0 阈值档改动）：** ① A13 host flags 对齐 B14 已证形态（删 `-I…staging_dir/host/include`、删死变量 HOST_LOADLIBES 行）；② VM_TARGET 尾空格勘误（workflow 两处 + 计划一处，同逻辑）。G4 门禁语义不变（仍 ≥1 相符）。计划同步 6 处（flags 表两行、A13 脚本块两行、B14 说明、D 编号顺延 ×3）。
+- **编号注记：** 本条占用 D-20261219-02；计划 5.9 原 G0 数据归档条目编号顺延为 **D-20261219-03**（计划文本已随本提交同步）。
+- **run 2 产物处置：** Tree B 106MB 产物（11 件全，summary.txt sha256 全记录）+ Tree A 空壳产物（build-log 四日志）留 PC `G:\dev\ax5-tools\v20-rebuild\2026-12-19\run50497669076\`，**不入仓**（官方 G0 数据待 run 3 绿产物走 5.7–5.9b）。早期 G0 信号（非官方，择树参考）：树 B Image=7,932,288B vs 生产 7,935,488B → 差 −3,200B 超 ≤8B 档；ko_count=148 vs 生产 154。
+- **verify：** 树 B 产物字节级核验（build-log extract-cert 成功痕迹、config-final 十锚、.ko vermagic 字节与生产一致）；YAML 解析过；check_workflow CHECK_PASS（selftest 18/18）；unittest 23 项 OK 零跳过；凭据扫描零命中（五形态模式）；生产/树 B .ko vermagic 字节对照一致。
+- **Refs：** ax5-tools `docs/decision-log.md` DEC-20261219-13（尸检主记录）；D-20261219-01（run 1 补记）；run `50497669076`；commit `805c12a`。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。

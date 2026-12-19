@@ -50,8 +50,8 @@ gh run download ×2 → python -I compare_build.py ×2 → 报告 md+json + 阈�
 | KERNELRELEASE | 5.4.213 | 见钉点（依据已更正：外部树 glue 本不传，此处为防后缀的主动选择） |
 | KBUILD_HAVE_NLS | no | |
 | CONFIG_SHELL | /bin/bash | |
-| HOSTCFLAGS | `-O2 -I<WS>/openwrt-a/staging_dir/host/include -Wall -Wmissing-prototypes -Wstrict-prototypes`（树 B 无 staging include 时用 `-O2 -Wall -Wmissing-prototypes -Wstrict-prototypes`） | 只影响 host 工具，不影响内核字节 |
-| HOST_LOADLIBES | `-L<WS>/openwrt-a/staging_dir/host/lib`（树 B 略） | 同上 |
+| HOSTCFLAGS | `-O2 -Wall -Wmissing-prototypes -Wstrict-prototypes`（双树统一；run 2 尸检勘误：删树 A `-I<WS>/openwrt-a/staging_dir/host/include`——staging 旧 OpenSSL 头遮蔽系统 3.0 头致 extract-cert 链接失败，见 D-20261219-02） | 只影响 host 工具，不影响内核字节 |
+| HOST_LOADLIBES | 已删除（死变量：全构建系统零消费者，run 2 尸检实证，见 D-20261219-02） | — |
 | cmd_syscalls | （空值） | |
 | 环境变量 | `SOURCE_DATE_EPOCH=1712832132` | 钉 __DATE__/__TIME__ 类宏 |
 
@@ -238,8 +238,7 @@ KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
     KBUILD_HAVE_NLS=no KBUILD_BUILD_USER=mosheng KBUILD_BUILD_HOST=mosheng \
     KBUILD_BUILD_VERSION=0 KBUILD_BUILD_TIMESTAMP="Thu Apr 11 10:42:12 2024" \
     KERNELRELEASE=5.4.213 CONFIG_SHELL=/bin/bash cmd_syscalls= \
-    HOSTCFLAGS="-O2 -I$PWD/openwrt-a/staging_dir/host/include -Wall -Wmissing-prototypes -Wstrict-prototypes" \
-    HOST_LOADLIBES="-L$PWD/openwrt-a/staging_dir/host/lib" \
+    HOSTCFLAGS="-O2 -Wall -Wmissing-prototypes -Wstrict-prototypes" \
     Image modules -j"$(nproc)" 2>&1 | tee log-a-image.txt
   ```
   **必须 in-tree（`make -C "$KD"`，禁 `O=`）**——5.4 的 WARN/BUG 宏把 `__FILE__` 相对路径编进内核字节，out-of-tree 构建路径不同即字节差。核对：退出 0 且 `$KD/arch/arm/boot/Image`、`$KD/vmlinux`、`$KD/System.map`、`$KD/Module.symvers` 均非空。
@@ -301,7 +300,7 @@ KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
   grep -aq '#0 SMP PREEMPT Thu Apr 11 10:42:12 2024' "$OUT/Image" || { echo G3_BAD; exit 1; }
   grep -qx 'CONFIG_CC_IS_GCC=y' "$OUT/config-final.txt" || { echo G6_BAD; exit 1; }
   grep -qx 'CONFIG_GCC_VERSION=70500' "$OUT/config-final.txt" || { echo G6_BAD; exit 1; }
-  VM_TARGET='5.4.213 SMP preempt mod_unload ARMv7 p2v8'; VM_OK=0; VM_N=0
+  VM_TARGET='5.4.213 SMP preempt mod_unload ARMv7 p2v8 '; VM_OK=0; VM_N=0
   while IFS= read -r f; do
     v=$(modinfo -F vermagic "$KD/${f#./}" 2>/dev/null) || continue
     VM_N=$((VM_N+1)); [ "$v" = "$VM_TARGET" ] && VM_OK=$((VM_OK+1))
@@ -338,7 +337,7 @@ KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
   ```
   `rm -rf .git` = 可复现性操作（退化为与解包 tarball 等价的纯源码目录，防 LOCALVERSION_AUTO/`-g<sha>`/dirty 后缀）。核对：PIN 断言通过。
 - [ ] **B13 内核源权威直接注入 + olddefconfig**（预期 ~1 分钟）：展开 **P-B**，然后按 A12 执行（`cp kernel/phase0/kernel-config.txt "$KD/.config"`、同 flags 表 olddefconfig、tee `log-b-olddefconfig.txt`、G6 锚断言）。核对：退出 0 + G6 锚在。
-- [ ] **B14 手工 Image + modules**（预期 15–25 分钟）：展开 **P-B**，然后按 A13 执行（差异仅两项：`HOSTCFLAGS="-O2 -Wall -Wmissing-prototypes -Wstrict-prototypes"` 无 staging include；无 `HOST_LOADLIBES`——树 B 无 staging host 目录，两变量只影响 host 工具不影响内核字节），tee `log-b-image.txt`。核对：同 A13。
+- [ ] **B14 手工 Image + modules**（预期 15–25 分钟）：展开 **P-B**，然后按 A13 执行（run 2 尸检勘误：A13/B14 host flags 已统一——`HOSTCFLAGS="-O2 -Wall -Wmissing-prototypes -Wstrict-prototypes"`、无 `HOST_LOADLIBES`（死变量，零消费者），见 D-20261219-02），tee `log-b-image.txt`。核对：同 A13。
 - [ ] **B15 收集 + summary.txt**：展开 **P-B**，然后按 A14 执行（`OUT=out/tree-b`、summary 首行 `tree=b`）。核对：11 文件齐且 summary 行数 ≥19。
 - [ ] **B16 门禁步**：展开 **P-B**，然后按 A15 执行（`OUT=out/tree-b`；判据/阈值/退出码全同，输出 `GATES_PASS b`）。核对：绿。
 - [ ] **B17 日志打包**：按 A16（`logs=(log-b-*.txt)`、目标 `out/tree-b/build-log.tar.gz`）。核对：同 A16。
@@ -467,9 +466,9 @@ python -I kernel/tools/build_fit.py --kernel-blob FILE --dtb FILE --timestamp 17
   python -I kernel\tools\compare_build.py --rebuilt G:\dev\ax5-tools\v20-rebuild\2026-12-19\tree-b --archive G:\dev\ax5-tools\phase0-extract-20261219 --tree b --out G:\dev\ax5-tools\v20-rebuild\2026-12-19\reports
   ```
   核对：两份 md+json 生成，g0_tier_check 七项布尔齐全。
-- [ ] **5.9 结论落档**：比对报告的文本结论（g0_summary 表、g0_tier_check 分项判定对照预登记档、四类差异计数、差异清单全文、banner 白名单说明）写入 `docs/kernel-replication-v20-tree-a.md` 与 `-tree-b.md`（纯文本）；`docs/decision-log.md` 追加 **D-20261219-02**（v20 G0 数据归档：两树数据并列、阈值档判定结果、已知差异白名单、Refs 指向 ax5-tools DEC-20261219-06/07）。核对：三文件落盘。
+- [ ] **5.9 结论落档**：比对报告的文本结论（g0_summary 表、g0_tier_check 分项判定对照预登记档、四类差异计数、差异清单全文、banner 白名单说明）写入 `docs/kernel-replication-v20-tree-a.md` 与 `-tree-b.md`（纯文本）；`docs/decision-log.md` 追加 **D-20261219-03**（v20 G0 数据归档：两树数据并列、阈值档判定结果、已知差异白名单、Refs 指向 ax5-tools DEC-20261219-06/07）。核对：三文件落盘。
 - [ ] **5.9b 产物入仓留痕**（owner 2026-12-19 新规，范围见全局约束 3）：`mkdir -p artifacts/v20/<run_id>/tree-<a|b>`，把 5.7 下载目录里除 `vmlinux.gz`、`modules.tar.gz` 外的 9 件复制进去（Image、config-final.txt、System.map、Module.symvers、modules-rstrip.tar.gz、modules-rstrip-noks.tar.gz、ko-list.txt、summary.txt、build-log.tar.gz），逐件核对 sha256 与 `summary.txt` 一致；单文件 ≥50MB 的不入仓、在该目录放 `<文件名>.sha256` 代替；两个超限件留 `G:\dev\ax5-tools\v20-rebuild\<日期>\tree-<a|b>\`（sha256 已在 `summary.txt`）。只入实际产出的树；红树的失败产物是否入仓在尸检时定。`git add` 只写显式路径。核对：入仓清单与 sha256 对账无差。
-- [ ] **5.10 第二次提交（不 push）**：`feat: v20 G0 保真数据报告（双树）+ 重建产物入仓留痕`（两份报告 md + D-20261219-02 + `artifacts/v20/<run_id>/`），正文 `verify: 门禁 GATES_PASS a/b + 下载 sha256 对账全等 + g0_tier_check 七项在案` + `Refs: D-20261219-02`；五步全走（同 5.3，含远程核对与 ls-remote 复核）；push 需 owner 明示。核对：同 5.3。
+- [ ] **5.10 第二次提交（不 push）**：`feat: v20 G0 保真数据报告（双树）+ 重建产物入仓留痕`（两份报告 md + D-20261219-03 + `artifacts/v20/<run_id>/`），正文 `verify: 门禁 GATES_PASS a/b + 下载 sha256 对账全等 + g0_tier_check 七项在案` + `Refs: D-20261219-03`；五步全走（同 5.3，含远程核对与 ls-remote 复核）；push 需 owner 明示。核对：同 5.3。
 - [ ] **5.11 回报 owner**（AskUserQuestion 选项形式逐项呈报，≤4 题/次）：双树 g0_tier_check 结论与择优建议、是否进入下一计划（收益内核）。核对：呈报记录在案。
 - [ ] **5.12 两连败分支**：同一失败签名连续两跑红 → 停火；尸检 = 失败步名 + 退出码 + 日志尾部 50 行 + 涉及钉点清单 → 写入 decision-log 新 D 条目 → 修正方案重新走单变量评审后才许第三跑。单树红单树绿不触发本条（只尸检红树）。核对：尸检条目在案。
 
