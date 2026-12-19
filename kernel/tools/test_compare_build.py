@@ -273,13 +273,22 @@ class TestConfigCategories(unittest.TestCase):
 
 class TestBannerWhitelist(unittest.TestCase):
     def test_banner_whitelist(self):
-        # 仅段③变 → 无违约，三段相等判定为 true
+        # 仅段③的 REVISION 变 → 无违约，判定为 true
+        rev_alt = BASE_BANNER.replace(b"r0-76823685b", b"r0-fa6134e5")
+        banner_rev = cb.compare_banners(BASE_BANNER, rev_alt)
+        self.assertEqual(banner_rev["violations"], [])
+        self.assertTrue(cb.banner_three_segments_equal(banner_rev))
+        self.assertEqual(banner_rev["seg3_archive"],
+                         "(gcc version 7.5.0 (OpenWrt GCC 7.5.0 r0-76823685b))")
+        self.assertEqual(banner_rev["seg3_rebuilt"],
+                         "(gcc version 7.5.0 (OpenWrt GCC 7.5.0 r0-fa6134e5))")
+        # 段③超出白名单（编译器版本不同）→ 记 seg3 违约、判定为 false；段①②④仍 equal
         seg3_alt = (b"Linux version 5.4.213 (mosheng@mosheng) "
                     b"(gcc version 9.2.1 (OpenWrt GCC 9.2.1 r123abcd)) "
                     b"#0 SMP PREEMPT Thu Apr 11 10:42:12 2024")
         banner = cb.compare_banners(BASE_BANNER, seg3_alt)
-        self.assertEqual(banner["violations"], [])
-        self.assertTrue(cb.banner_three_segments_equal(banner))
+        self.assertEqual(banner["violations"], ["seg3"])
+        self.assertFalse(cb.banner_three_segments_equal(banner))
         self.assertEqual(banner["seg1"], {
             "archive": "Linux version 5.4.213",
             "rebuilt": "Linux version 5.4.213",
@@ -288,6 +297,10 @@ class TestBannerWhitelist(unittest.TestCase):
                          "(gcc version 7.5.0 (OpenWrt GCC 7.5.0 r0-76823685b))")
         self.assertEqual(banner["seg3_rebuilt"],
                          "(gcc version 9.2.1 (OpenWrt GCC 9.2.1 r123abcd))")
+        # REVISION 形态不符（r1- 前缀）同样记 seg3
+        bad_rev = BASE_BANNER.replace(b"r0-76823685b", b"r1-76823685b")
+        self.assertEqual(cb.compare_banners(BASE_BANNER, bad_rev)["violations"],
+                         ["seg3"])
         self.assertEqual(banner["seg4"], {
             "archive": "#0 SMP PREEMPT Thu Apr 11 10:42:12 2024",
             "rebuilt": "#0 SMP PREEMPT Thu Apr 11 10:42:12 2024",
@@ -385,6 +398,16 @@ class TestDenominatorLow(unittest.TestCase):
             tier = cb.build_g0_tier_check(cfg, image, report)
             self.assertFalse(tier["matched_ge_100"])
             self.assertFalse(tier["module_rate_ge_95"])
+            # 经 tar 解包路径复核（重建侧夹具写成 modules-rstrip.tar.gz）
+            tar_path = os.path.join(tmp, "modules-rstrip.tar.gz")
+            make_tar_gz([("./mod%02d.ko" % i, payload) for i in range(60)], tar_path)
+            with tempfile.TemporaryDirectory() as ext:
+                reb_map = cb.extract_modules_tar(tar_path, ext)
+                report_tar = cb.compare_module_sets(
+                    cb.map_archive_modules(arch_dir), reb_map)
+            self.assertEqual(report_tar["matched"], 60)
+            self.assertTrue(report_tar["denominator_low"])
+            self.assertEqual(len(report_tar["all_equal"]), 60)
 
 
 # --------------------------------------------------------------------------
@@ -556,7 +579,8 @@ class TestMissingInputs(unittest.TestCase):
                                      "--tree", "bad tree!", "--out",
                                      os.path.join(tmp, "o")])
             self.assertEqual(code, 2)
-            self.assertTrue(so.startswith("ERROR:"), "stdout 须以 ERROR: 开头：%r" % so[:80])
+            self.assertTrue(se.startswith("ERROR:"), "stderr 须以 ERROR: 开头：%r" % se[:80])
+            self.assertEqual(so, "")
             self.assertFalse(os.path.exists(os.path.join(tmp, "o")))
 
     def test_optional_inputs_missing_ok(self):
@@ -788,6 +812,76 @@ class TestTarPathTraversal(unittest.TestCase):
             self.assertEqual(set(os.listdir(tmp)), before)
             self.assertFalse(os.path.exists(os.path.join(tmp, "evil.ko")))
             self.assertFalse(os.path.exists(os.path.join(tmp, "out")))
+
+
+# --------------------------------------------------------------------------
+# 3.12 损坏输入与输出路径错误一律 fail-closed（code-review 规范轴缺陷回归）
+# --------------------------------------------------------------------------
+
+class TestFailClosed(unittest.TestCase):
+    def _argv(self, rebuilt, archive, out):
+        return ["--rebuilt", rebuilt, "--archive", archive, "--tree", "fc",
+                "--out", out]
+
+    def _fixtures(self, tmp):
+        rb = os.path.join(tmp, "rebuilt")
+        ar = os.path.join(tmp, "archive")
+        build_rebuilt_fixture(rb)
+        build_archive_fixture(ar, kos={"tun.ko": b"module payload tun\x00"})
+        return rb, ar
+
+    @staticmethod
+    def _flip_mid(path):
+        with open(path, "rb") as fh:
+            data = fh.read()
+        mid = len(data) // 2
+        write_file(path, data[:mid] + bytes([data[mid] ^ 0xFF]) + data[mid + 1:])
+        return data
+
+    def test_corrupt_modules_tar_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rb, ar = self._fixtures(tmp)
+            tar_path = os.path.join(rb, "modules-rstrip.tar.gz")
+            data = self._flip_mid(tar_path)
+            out = os.path.join(tmp, "out1")
+            code, so, se = run_main(self._argv(rb, ar, out))
+            self.assertEqual(code, 2)
+            self.assertTrue(se.startswith("ERROR:"), "stderr 须以 ERROR: 开头：%r" % se[:120])
+            self.assertNotIn("Traceback", so + se)
+            self.assertNotIn("REPORT_OK", so)
+            self.assertFalse(os.path.exists(out))
+            # 截断（下载不完整）：同样 exit 2
+            write_file(tar_path, data[:len(data) - 20])
+            code, so, se = run_main(self._argv(rb, ar, os.path.join(tmp, "out2")))
+            self.assertEqual(code, 2)
+            self.assertTrue(se.startswith("ERROR:"))
+            self.assertNotIn("Traceback", so + se)
+
+    def test_corrupt_vmlinux_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rb, ar = self._fixtures(tmp)
+            self._flip_mid(os.path.join(rb, "vmlinux.gz"))
+            code, so, se = run_main(self._argv(rb, ar, os.path.join(tmp, "out")))
+            self.assertEqual(code, 2)
+            self.assertTrue(se.startswith("ERROR:"), "stderr 须以 ERROR: 开头：%r" % se[:120])
+            self.assertNotIn("Traceback", so + se)
+
+    def test_out_path_errors_exit_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rb, ar = self._fixtures(tmp)
+            # --out 是已存在的普通文件
+            as_file = os.path.join(tmp, "i-am-a-file")
+            write_file(as_file, b"x")
+            code, so, se = run_main(self._argv(rb, ar, as_file))
+            self.assertEqual(code, 2)
+            self.assertTrue(se.startswith("ERROR:"))
+            self.assertNotIn("Traceback", so + se)
+            # --out 的父路径是普通文件
+            code, so, se = run_main(self._argv(rb, ar, os.path.join(as_file, "sub")))
+            self.assertEqual(code, 2)
+            self.assertTrue(se.startswith("ERROR:"))
+            self.assertNotIn("Traceback", so + se)
+            self.assertEqual(so, "")
 
 
 if __name__ == "__main__":

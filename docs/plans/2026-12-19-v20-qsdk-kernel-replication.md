@@ -75,7 +75,7 @@ gh run download ×2 → python -I compare_build.py ×2 → 报告 md+json + 阈�
 
 - [ ] **1.1 拷贝归档 config**：`mkdir -p kernel/phase0`，`cp 'G:\dev\ax5-tools\phase0-extract-20261219\kernel-config\kernel-config.txt' kernel/phase0/kernel-config.txt`。核对：`ls -l` 显示 121,955 字节。
 - [ ] **1.2 逐字节断言**：`md5sum kernel/phase0/kernel-config.txt` = `37109a0fd17168b53157baf1bf74c5cc`；`wc -l` = 4730；`wc -c` = 121955。任一不符即删文件重拷，三次不符即停（归档件损坏，上报 owner）。核对：三条数值全等。
-- [ ] **1.3 头部抽查**：`head -5 kernel/phase0/kernel-config.txt` 第 3 行含 `# Linux/arm 5.4.213 Kernel Configuration`；第 5 行编译器行含 `arm-openwrt-linux-muslgnueabi-gcc (OpenWrt GCC 7.5.0 r0-76823685b) 7.5.0`（此行是工具链前缀/版本与 G0 banner 白名单的规格出处）。核对：两行文本在案。
+- [ ] **1.3 头部抽查**：`head -7 kernel/phase0/kernel-config.txt` 第 3 行含 `# Linux/arm 5.4.213 Kernel Configuration`；第 7 行编译器行含 `arm-openwrt-linux-muslgnueabi-gcc (OpenWrt GCC 7.5.0 r0-76823685b) 7.5.0`（第 5 行为空行；勘正：初稿误写第 5 行，code-review 规格轴报告、主审核实。此行是工具链前缀/版本与 G0 banner 白名单的规格出处）。核对：两行文本在案。
 
 **测试证明：** T2 的门禁 G6（`CONFIG_GCC_VERSION=70500` 锚）与 T3 的 config 比对都以本文件为基准；1.2 的 md5 是唯一入库判据。
 
@@ -396,7 +396,7 @@ python -I kernel/tools/compare_build.py --rebuilt DIR --archive DIR --tree NAME 
 - [ ] 3.6 vmlinux.gz 一致性：summary.vmlinux_sha256 与实际解压不符 → 报告违约；相符 → 不进违约。
 - [ ] 3.7 缺文件：`--rebuilt` 缺 `Image`、缺 `modules-rstrip.tar.gz`，或 `--archive` 缺 `kernel-config.txt` → exit 2 且打印缺失名。
 - [ ] 3.7b 可选输入缺失：`--rebuilt` 缺 `modules-rstrip-noks.tar.gz` 与 `modules.tar.gz` → 仍 exit 0，JSON `modules.noks_compare` 为 `null`、`modules.raw_inventory` 两表为空。
-- [ ] 3.8 端到端（合成）：合成 `--rebuilt`（11 文件齐全、`Image` 含可解析 banner、`vmlinux.gz` 与 summary 自洽）× 合成 `--archive`（手拼 FIT：偏移 228 处放 gzip 压过的小 Image；若干 .ko）→ exit 0，md+json 生成，JSON 顶层字段齐全（含第 4 条新增的 `noks_compare`/`raw_inventory`/`integrity`），`g0_tier_check` 七项布尔齐全。
+- [ ] 3.8 端到端（合成）：合成 `--rebuilt`（本工具读取的 8 件输入齐全——必需 5 + 可选 3；勘正：初稿误写"11 文件齐全"，11 文件布局中的 `System.map` / `Module.symvers` / `build-log.tar.gz` 本工具不读；`Image` 含可解析 banner、`vmlinux.gz` 与 summary 自洽）× 合成 `--archive`（手拼 FIT：偏移 228 处放 gzip 压过的小 Image；若干 .ko）→ exit 0，md+json 生成，JSON 顶层字段齐全（含第 4 条新增的 `noks_compare`/`raw_inventory`/`integrity`），`g0_tier_check` 七项布尔齐全。
 - [ ] 3.9 真实归档重放（skipUnless `V20_ARCHIVE_DIR`）：归档 Image 7,935,488 字节；banner 四段等于原厂 banner；config 4730 行且值为 `m` 的符号 147 个；归档 .ko 154 个。
 - [ ] 3.10 tar 路径穿越拒绝：`modules-rstrip.tar.gz` 成员名含 `../` → exit 2（`ERROR:` 开头，不抛 traceback），临时目录之外无任何落盘。
 - [ ] 3.11 运行：`cd G:\dev\ax5-openwrt-build && python -I -m unittest discover -s kernel\tools -v`（test 文件内 `sys.path.insert(0, os.path.dirname(__file__))` 双保险）。核对：全部 PASS。
@@ -488,7 +488,7 @@ python -I kernel/tools/build_fit.py --kernel-blob FILE --dtb FILE --timestamp 17
 **第一轮（初稿）修掉**：(a)–(h) 计 8 项（G1 笔误 / 死断言 / 跨步变量 P-A·P-B / grep 自命中 / 文件计数 / D 编号时序 / 提交态 .config 覆写依据 / .packageinfo 占位）。
 **第二轮（评审打回，13 条全采纳）落点**：P0-1→A10/A11·B10/B11 拆步与 TC_TOOLS_BAD/TC_BAD；P0-2→架构"配置注入点"重写+A12/B13 权威直接注入+种子减 2 行+全局约束 1 例外清单；P0-3→P-A/P-B 的 KD 直取+SUBLEVEL 断言；P0-4→A7/B7 version.date；P0-5→A14 BANNER/GCCSTR+全文管道复查；P0-6→T3 四段白名单/分母下限/tier_check+5.2 预登记+5.4 owner 确认；P1-7→双 job 并行+run_attempt+5.6 锚点重算+旧三条理由删除；P1-8→vmlinux.gz（A14/G1/布局/T3/5.7）+开放项 4 关闭；P1-9→A8 三断言+P-A gcc 串断言+A9 DL_BAD+开放项 2 关闭；P1-10→G5 改 ≥120+config_m_count 观测（A15）；P2-11→钉点段与 flags 表 KERNELRELEASE 理由更正；P2-12→T2 骨架段沿用写法理由+开放项 6；P2-13→开放项清单重排。
 
-**第三轮（2026-12-19 执行会话预检 + decision-critic 定向审计 + code-planner 作者核对，E1–E10）落点**：E1 A3 自命中→文案去连续字面量；E2 门禁步 KO_N 就地定义；E3 PyYAML 显式安装、YAML 解析移 A4 末；E4 M_COUNT 改 awk 计数；E5 P-B 补 KD/SUBLEVEL 断言；E6 BANNER 无命中带标签退出；E7 perl 引号改 shift 传参；E8 B16 补 OUT 说明；E9 模块同口径归一化（A14/B15 两变体包、产物 9→11、T3(c) 比对基准改主变体、JSON 补 `noks_compare`/`raw_inventory`/`integrity`、5.6/5.7 同步）；E10 REVISION 钉点（A7/B7 写 `version` + getver 即时断言、P-A/P-B 断言收紧为原厂 REVISION、依据句按 getver.sh 原文改写）。复核工具（存 `G:\dev\ax5-tools\docs\design\v20\tools\`，不入公开仓）：`apply_plan_errata.py`（逐处命中数守卫）、`verify_errata.py`（先红后绿实证）、`check_workflow.py`（工作流与计划脚本逐行逐序比对 + 自测）。
+**第三轮（2026-12-19 执行会话预检 + decision-critic 定向审计 + code-planner 作者核对，E1–E11 共 37 处）落点**：E1 A3 自命中→文案去连续字面量；E2 门禁步 KO_N 就地定义；E3 PyYAML 显式安装、YAML 解析移 A4 末；E4 M_COUNT 改 awk 计数；E5 P-B 补 KD/SUBLEVEL 断言；E6 BANNER 无命中带标签退出；E7 perl 引号改 shift 传参；E8 B16 补 OUT 说明；E9 模块同口径归一化（A14/B15 两变体包、产物 9→11、T3(c) 比对基准改主变体、JSON 补 `noks_compare`/`raw_inventory`/`integrity`、5.6/5.7 同步）；E10 REVISION 钉点（A7/B7 写 `version` + getver 即时断言、P-A/P-B 断言收紧为原厂 REVISION、依据句按 getver.sh 原文改写）；E11 文档一致性（架构图同步、自审五查第 3 条文件数、本记录）。复核工具（存 `G:\dev\ax5-tools\docs\design\v20\tools\`，不入公开仓）：`apply_plan_errata.py`（逐处命中数守卫）、`verify_errata.py`（先红后绿实证）、`check_workflow.py`（工作流与计划脚本逐行逐序比对 + 自测）。
 
 1. **规格覆盖**：DEC-07 五条决议逐条映射（GH Actions=T2；U-Boot 不动=无 U-Boot 操作；mtd20 不入本计划；双树钉点=A6/B6/B12；执行纪律=铁律段）。任务书 T1–T5 全覆盖；硬约束 1–9 逐条落位；DEC-06 HR1（注入失真）→ 权威直接注入；HR2（阈值与失败出口写死）→ 预登记档+5.4 owner 确认+失败出口（判异源→重新选树复议）。
 2. **步骤扫描**：无 TBD/"处理边界情况"死行；每步一动作一判据。第二轮修掉：(i) glue 依赖链失真 → 工具链拆步；(ii) env 钩子注入失真 → 权威直接注入，env/kernel-config 与 .packageinfo 删除；(iii) KD 软链误判 → 直取实体+SUBLEVEL 断言；(iv) SOURCE_DATE_EPOCH 被 toplevel 重算 → version.date 钉点；(v) SIGPIPE → BANNER 直读 grep -o、GCCSTR 参数展开，全文复查无其它 `| head`/`| grep -m1`（grep -v / cut / sha256sum / sort / tee / modinfo 均读全量输入或直读文件，无提前退出消费端）；(vi) G0 口径 → 预登记档+四段白名单+分母下限；(vii) 失败域 → 双 job+run_attempt；(viii) vmlinux.gz；(ix) 工具链三断言+gcc 串+DL_BAD；(x) G5 改 ≥120+观测。

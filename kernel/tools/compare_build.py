@@ -8,8 +8,8 @@
 
 退出码语义（冻结，不得调整）：
   0 = 正常出报告（有差异也是数据，不判红）；
-  2 = 输入缺失或解析失败——逐行打印以 ``MISSING: `` 或 ``ERROR: `` 开头的说明，
-      不抛 traceback。
+  2 = 输入缺失或解析失败——逐行向 stderr 打印以 ``MISSING: `` 或 ``ERROR:`` 开头的
+      说明，不抛 traceback。损坏的输入（tar.gz / vmlinux.gz 校验不过）一律归此类。
 
 只依赖标准库 + pyelftools；``main(argv) -> int`` 返回退出码，不 sys.exit。
 """
@@ -17,6 +17,7 @@
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -24,6 +25,7 @@ import shutil
 import sys
 import tarfile
 import tempfile
+import zlib
 from collections import Counter
 
 from elftools.elf.elffile import ELFFile
@@ -41,6 +43,9 @@ BANNER_PARSE_RE = re.compile(
     rb"Linux version (\S+) \(([^()\s]+)\) \((.*)\) #(\d+) (.*)", re.DOTALL)
 PRINTABLE_RUN_RE = re.compile(rb"[\x20-\x7e]{6,}")
 R0_RE = re.compile(r"r0-[0-9a-f]+")
+# 段③白名单形态：编译器版本与 pkgversion 前缀必须逐字相符，只有 REVISION（r0-<hex>）允许不同
+SEG3_WHITELIST_RE = re.compile(
+    r"^\(gcc version 7\.5\.0 \(OpenWrt GCC 7\.5\.0 r0-[0-9a-f]+\)\)$")
 KNOWN_MARK = "OpenWrt GCC 7.5.0"
 MISSING_MARK = "<缺>"
 
@@ -141,7 +146,11 @@ def parse_banner(image_bytes):
 
 
 def compare_banners(archive_image, rebuilt_image):
-    """banner 四段对照。段①②④逐字相等断言；段③差异永不记违约。"""
+    """banner 四段对照。段①②④逐字相等断言；段③只有 REVISION 允许不同。
+
+    段③两侧都必须落在白名单形态 ``gcc version 7.5.0 (OpenWrt GCC 7.5.0 r0-<hex>)``
+    内——编译器版本或 pkgversion 前缀不同即记 ``seg3`` 违约。
+    """
     arch = parse_banner(archive_image)
     reb = parse_banner(rebuilt_image)
     segs = {}
@@ -156,6 +165,9 @@ def compare_banners(archive_image, rebuilt_image):
     else:
         violations = [key for key in ("seg1", "seg2", "seg4")
                       if not segs[key]["equal"]]
+        if not (SEG3_WHITELIST_RE.match(arch["seg3"])
+                and SEG3_WHITELIST_RE.match(reb["seg3"])):
+            violations.append("seg3")
     return {
         "seg1": segs["seg1"],
         "seg2": segs["seg2"],
@@ -167,8 +179,9 @@ def compare_banners(archive_image, rebuilt_image):
 
 
 def banner_three_segments_equal(banner):
-    """段①②④都 equal 才为 true。"""
-    return all(banner["seg%d" % i]["equal"] for i in (1, 2, 4))
+    """banner 判定：段①②④都 equal，且段③无白名单外差异（无 seg3 违约）。"""
+    return (all(banner["seg%d" % i]["equal"] for i in (1, 2, 4))
+            and "seg3" not in banner["violations"])
 
 
 def classify_string(s):
@@ -277,33 +290,47 @@ def compare_module_pair(archive_path, rebuilt_path):
     return {"category": category, "sections": diff}
 
 
-def map_archive_modules(module_dir):
-    """归档侧：递归找 *.ko，按 basename 建映射（大小写敏感）。"""
+def _ko_basename_map(root):
+    """递归找 *.ko，按 basename 建映射（大小写敏感；重名时后者覆盖）。"""
     result = {}
-    for root, _dirs, files in os.walk(module_dir):
+    for dirpath, _dirs, files in os.walk(root):
         for fname in files:
             if fname.endswith(".ko"):
-                result[fname] = os.path.join(root, fname)
+                result[fname] = os.path.join(dirpath, fname)
     return result
+
+
+def map_archive_modules(module_dir):
+    """归档侧：按 basename 建映射。"""
+    return _ko_basename_map(module_dir)
 
 
 def extract_modules_tar(tar_path, dest_dir):
-    """重建侧：解 tar（filter="data" 防路径穿越），收 isfile 且 .ko 结尾的成员。
+    """重建侧：校验整包后解 tar（filter="data" 防路径穿越），收 .ko 成员。
 
-    按 basename 建映射；解包失败（含路径穿越）→ ToolError。
+    fail-closed：先把 gzip 流读到 EOF 校验 CRC 与长度（中段损坏的 tar 会被
+    tarfile 在坏头处静默收尾，不校验就会带着缺失/被改的成员出报告）；任何解压、
+    解包失败（含路径穿越、截断）→ ToolError（退出码 2）。
     """
+    label = os.path.basename(tar_path)
     try:
-        with tarfile.open(tar_path, "r:gz") as tf:
-            tf.extractall(dest_dir, filter="data")
+        with open(tar_path, "rb") as fh:
+            raw = gzip.decompress(fh.read())
+    except (OSError, EOFError, zlib.error) as exc:
+        raise ToolError("modules tar 的 gzip 校验失败（%s）：%s" % (label, exc))
+    try:
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tf:
+            members = tf.getmembers()
+            for member in members:
+                # 逐成员读到 EOF：数据区截断在此暴露
+                src = tf.extractfile(member)
+                if src is not None:
+                    while src.read(1024 * 1024):
+                        pass
+            tf.extractall(dest_dir, members=members, filter="data")
     except (tarfile.TarError, OSError, EOFError, ValueError) as exc:
-        raise ToolError("modules tar 解包失败（%s）：%s"
-                        % (os.path.basename(tar_path), exc))
-    result = {}
-    for root, _dirs, files in os.walk(dest_dir):
-        for fname in files:
-            if fname.endswith(".ko"):
-                result[fname] = os.path.join(root, fname)
-    return result
+        raise ToolError("modules tar 解包失败（%s）：%s" % (label, exc))
+    return _ko_basename_map(dest_dir)
 
 
 def compare_module_sets(archive_map, rebuilt_map):
@@ -574,7 +601,7 @@ TIER_CONDITIONS = {
     "only_sets_le_10": "len(archive_only) ≤ 10 且 len(rebuilt_only) ≤ 10",
     "image_size_diff_le_8": "|size_archive − size_rebuilt| ≤ 8",
     "nonbanner_string_diff_eq_0": "unknown 字符串差集两向计数都为 0",
-    "banner_three_segments_equal": "banner 段①②④都 equal",
+    "banner_three_segments_equal": "段①②④逐字相等，且段③两侧均为白名单形态 OpenWrt GCC 7.5.0 r0-[0-9a-f]+（仅 REVISION 允许不同）",
 }
 
 
@@ -767,26 +794,30 @@ def main(argv=None):
         # argparse 自身报错（缺参数/非法选项）已打印说明 → 归入退出码 2
         return 2 if exc.code else 0
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,16}", args.tree):
-        print("ERROR: --tree 只接受 [A-Za-z0-9_-]{1,16}")
+        print("ERROR: --tree 只接受 [A-Za-z0-9_-]{1,16}", file=sys.stderr)
         return 2
     try:
         report = build_report(args.rebuilt, args.archive, args.tree)
     except InputMissing as exc:
-        print("MISSING: %s" % exc)
+        print("MISSING: %s" % exc, file=sys.stderr)
         return 2
     except ToolError as exc:
-        print("ERROR: %s" % exc)
+        print("ERROR: %s" % exc, file=sys.stderr)
         return 2
-    except (OSError, EOFError, ValueError, tarfile.TarError) as exc:
-        print("ERROR: %s" % exc)
+    except (OSError, EOFError, ValueError, zlib.error, tarfile.TarError) as exc:
+        print("ERROR: %s" % exc, file=sys.stderr)
         return 2
-    os.makedirs(args.out, exist_ok=True)
     json_path = os.path.join(args.out, "compare-%s.json" % args.tree)
     md_path = os.path.join(args.out, "compare-%s.md" % args.tree)
-    with open(json_path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-    with open(md_path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(render_markdown(report, args.rebuilt, args.archive))
+    try:
+        os.makedirs(args.out, exist_ok=True)
+        with open(json_path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+        with open(md_path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(render_markdown(report, args.rebuilt, args.archive))
+    except OSError as exc:
+        print("ERROR: 无法写出报告（%s）：%s" % (args.out, exc), file=sys.stderr)
+        return 2
     print("REPORT_OK %s" % json_path)
     return 0
 
