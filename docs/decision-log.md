@@ -159,6 +159,30 @@
 - **verify：** 5.7 对账 PASS（双树 11/11 + sha 全一致）+ REPORT_OK ×2 + 入仓 cmp 全字节一致 + 凭据扫描 50 命中人工复核清零（全为内核构建词汇——网络栈符号名 26 / 配置注释 2 / 符号名 22，词表对账 26+2+22=50 闭合；凭证形态模式零命中）+ run 3 双 job success（门禁 fail-closed 设计 = GATES_PASS a/b）。
 - **Refs：** ax5-tools DEC-20261219-13（尸检+补记1/2）、DEC-20261220-01（战役侧收口落档）；D-20261219-01/02；run `50504110123`；commit `4e3d53f`。
 
+## D-20261220-04 [记录批] v20 G0 异源追认与源码差定性——诊断轮/深挖轮结果 + D-03 性质修正 + 异源追认记录 + compare_build.py 改进候选 + 收益内核立项记录（owner 拍板归并收益批同批提交）
+
+- **日期：** 2026-12-20（会话 F 提交；内容 = 2026-12-19/20 诊断轮 + 深挖轮 + owner 追认，全记录见 ax5-tools `docs/decision-log.md` DEC-20261220-01 补记、DEC-20261220-02 补记1–9）
+- **背景：** v20 run 3 双树全绿但 G0 三项保真档双树全低于档 = 异源判定（D-20261219-03）；owner 令诊断轮（Q1/Q2）→ 性质定性 → owner 追认 → 方向再议（进收益内核）。本条 = 该序列的 CI 仓侧记录，按 owner 拍板（ax5-tools DEC-20261220-02 补记9 Q4：D-04 归并收益批）与收益内核批次同批提交。
+- **诊断轮结果（证据 10 件，ax5-tools `evidence/diag-round-20261220/`）：** ① ks 基线错配 = 伪影；② **环境同构实证**——60 模块同口径字节一致 = 编译器/链接器/剥离/工具链在生产与重建间完全等价（同源同果）→ D-20261219-03「疑似重建环境侧系统性缺口」假设**在模块层排除**；③ 性质修正 = **源码树分歧**（异源判定维持，待 owner 追认）。
+- **深挖轮结果（证据 7 件，`evidence/deepdive-20261220/`）：** 权威基线修正 **matched 134 / all_equal 62（46.3%）/ differ 72**——NTFS 大小写伪影实锤（解包树 154 = Windows 合并产物；原厂 rom-tree.tar.gz 157 唯一大小写敏感名 = 权威源；3 对大小写冲突族 xt_DSCP/HL/TCPMSS）；差异定性 = **布局级**（72 差异中 71：符号/字符串面零差）；唯一源码面 = **cfg80211**（vendor patch：tree-a −972B 缺 patch / tree-b +84B 源级对齐——critic 三方 ELF 实证 exports 131 ⊇ prod 130）；tree-b 逐模块分歧新发现（4/72 模块两树字节异且符号翻转）。
+- **owner 追认（DEC-20261220-02，三题应答）：** ① 异源判定**追认落定**（性质 = 源码树分歧）——D-20261219-03「待 owner 追认」注记随本条解除；② 方向 = **进收益内核**（近异源收益基接受）；③ push 门 = 暂不 push（随本批按补记9 Q4 归并拍板解除）。
+- **compare_build.py 改进候选（不阻塞待决项）：** 大小写不敏感匹配改进（NTFS 大小写伪影对应面，3 模块覆盖缺口 3/148）；G5 阈值校准观测。届时再提。
+- **收益内核立项：** 立项 cycle 完成（code-planner 起草 281 行 → 主审验收 PASS → decision-critic 三 HRO 全采纳 → 修订 311 行复验 PASS；计划全文 = ax5-tools `docs/design/v20/revenue-kernel-plan.md`，不入仓）；立项与放行详情见 D-20261220-05。
+- **verify：** 诊断/深挖证据链 17 件固化 ax5-tools；四锚重算 RECAL_OK（2768/7297/1400/1368/5154）+ 清单对照 EXACT(2768)（revenue_gate.py --recompute-required；探针证据 `ax5-tools/probe/revenue-recalc-calibration/` 5 件）。
+- **Refs：** ax5-tools DEC-20261220-01（补记 = 诊断轮）/ DEC-20261220-02（补记1–9 = 深挖轮/方向/立项/放行四题/残留三题+归并）；D-20261219-03（异源判定原记录）；run `50504110123`。
+
+## D-20261220-05 [立项记录] 收益内核放行四题 + 残留三题 owner 应答——择树 tree-b / LZMA 主+KALLSYMS=y / ctl-a 保留 / 放行进 R1–R4；量化判据五条照准 / timeout=300 / 符号门采校准口径；R1–R3 产物随本批提交
+
+- **日期：** 2026-12-20（会话 F）
+- **放行四题（AskUserQuestion 单选，owner 在场；ax5-tools DEC-20261220-02 补记7）：** Q1 择树 = **tree-b**（critic 倾向 60% 采纳——cfg80211 源级对齐为唯一源码面证据；代价 = rev/ctl 双 job 母本机械替换 + 聚合 |Δ.text| 8064B 边缘 vendor 模块零消费方；tree-a 三条件不触发）；Q2 压缩主路线 = **LZMA 主 + KALLSYMS=y**（zImage(XZ) 备选预登记；§3.6 决策树首跑按分支-1 构建）；Q3 ctl-a 对照 job = **保留**（+~36 runner-min 计费分钟、双 job 并行非墙钟；单变量纯净 + 基线回归锚）；Q4 计划放行 = **放行进 R1–R4**（零盒子依赖）。择树两案并列证据全文预登记 = ax5-tools `revenue-kernel-plan.md` §2.1–2.4（含 critic 倾向与 tree-a 三条件）。
+- **残留三题 + 归并题（补记9，推荐项全采纳）：** ①' §2.4 量化判据候选五条**照准落档**（WiFi 双频激活 100% / hostapd 连续存活 ≥48h / 真实客户端吞吐 ≥ 恢复后基线 90% / dmesg 零 cfg80211 Oops·WARN / 断流计数 ≤ 基线，72h 观察窗；服务 R5 矩阵第 4 项观察与失败出口复议）；②' DEFAULT_HUNG_TASK_TIMEOUT=**300** 终确认（delta 预登记值定稿，零文件改动）；③' 符号门判据②**采校准口径**——满足方 = rev vmlinux 行 ∪ 新 148 模块行 ∪ 树外 23 blob prod 导出（实测：字面口径对 13 个树外 blob 必红、1016 个 vendor 私有符号引用无满足方；树内 134 模块零红 = 反掩蔽理由字面口径下完整保留；校准口径实测 157/157 全绿；树外 23 = prod 157 − rebuild ko-list 148 实测集合；探针证据 `ax5-tools/probe/revenue-recalc-calibration/`）；④' D-04 批**归并收益批**（D-04+D-05 同批提交；R4.4 owner 门通过后一次 push 全量含 `6fbc40f` 快进——push/点火仍逐项 owner 明示，归并不豁免）。
+- **R1–R3 产物（本批两笔 commit）：** ① `kernel/phase0/revenue-delta.txt`（11 行预登记逐字，sha256 `09ecd908…`）+ `kernel/tools/apply_revenue_delta.py`（§3.2 三形态规则+守护，DELTA_BAD 通道，--check）+ 测试（17 绿，含真归档重放 = 6 翻转+5 追加零多余行）+ `.github/workflows/kernel-replicate-revenue.yml`（ctl-b = tree-b 母本逐字复制 C1–C18 / log-c-* / v20ctl-tree-b；rev-b = R13 加法注入 + DELTA_PRE 11 锚前置 + G-REV 22 锚 + R15 双压缩度量（xz --format=lzma -c + --fix-lzma-header）+ summary 四新行 + R16 G5 收紧 ko148/m147 + G-VM 全匹配 + G-SIZE 双超才红；结构比对 CHECK_PASS 9 项）；② `kernel/phase0/revenue-required-symbols.txt`（四锚冻结件，sha256 `dd2d97fe…`）+ `kernel/tools/revenue_gate.py`（重算引擎 + 五功能门 + md/json 报告，GATE_OK/GATE_RED/MISSING/RECAL_BAD 通道）+ 测试（34 绿；全量 discover 80 绿）+ `build_fit.py`/`test_build_fit.py`（--compression {gzip,lzma,none} 默认逐字节兼容 + --fix-lzma-header；4.4 归档回填字节级全绿）。
+- **执行校准落笔（tree-b 母本机械替换派生）：** ① job 命名 ctl-a/rev-a → **ctl-b/rev-b**（计划草拟为 tree-a 母本形态）；② 步骤重编号：树 B 克隆为独立步 → 注入=R13 / 构建=R14 / 收集=R15 / 门禁=R16（计划草拟 R12/R14/R15 编号 +1 平移）；③ 自检与 YAML 解析目标 = kernel-replicate-revenue.yml（kernel-replicate.yml 零修改，单变量）；④ 日志前缀 log-c-* / log-r-*；⑤ test_build_fit.py 修改 = FORMAT_ALONE 回解新测试落位（计划 §4.3 表未列，此处记账）；⑥ `workflow_dispatch:` 带尾冒号（无冒号 = PyYAML 多行 plain 标量陷阱，按母本口径修正）。
+- **expected-diff 冻结件：** `revenue-delta-expected.txt` = 首跑校准生成（R4.8：rev vs ctl config-final 全量 diff 人工复核 → 冻结）；revenue_gate 未冻结拒判（执行规则 10 双保险）。不在本批。
+- **点火/push 门：** R4.4 push / R4.5 点火（kernel-replicate-revenue.yml 收益线首跑）仍逐项 owner 明示（红线不变）；ctl-b 应逐字节复现 run-3 tree-b（基线回归锚，锚值 = revenue_gate.py RUN3_TREEB_ANCHORS 预登记）。
+- **verify：** 全量 unittest discover 80 绿（2 skip = 归档依赖；V20_ARCHIVE_DIR 下 build_fit 13 例绿含 4.4 回填字节级）+ R2 结构比对 CHECK_PASS + 四锚重算 RECAL_OK + 清单 EXACT(2768) + 冻结件/delta sha256 在案 + 归档零写入复核 + 凭据扫描闭合（全文件词级 33 命中 = FDT token 构建词汇〔两修改文件既有行，词表对账闭合〕；7 新增文件零命中；两笔暂存新增行扫描结果见各 commit verify 行）。
+- **Refs：** ax5-tools DEC-20261220-02（补记1–9）/ DEC-20261219-06（D2 收益包）；revenue-kernel-plan.md（ax5-tools `docs/design/v20/`，不入仓）；D-20261220-04（本批）；commit `6fbc40f`（未 push，归并本批 push 序列）。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。

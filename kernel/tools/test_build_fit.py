@@ -14,6 +14,7 @@ import build_fit
 import contextlib
 import hashlib
 import io
+import lzma
 import struct
 import tempfile
 import unittest
@@ -358,6 +359,115 @@ class BuildFitTest(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertTrue(err.getvalue().startswith("FIT_BAD"),
                             "stderr 须以 FIT_BAD 开头，实际：%r" % err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+
+
+    # ---- R3.1 收益内核扩展：--compression（owner 2026-12-20 放行）----
+    def test_compression_lzma_and_none(self):
+        for comp in ("lzma", "none"):
+            blob = build_fit.build_fit(KERNEL_FIXTURE, DTB_FIXTURE,
+                                       compression=comp, **DEFAULT_KWARGS)
+            _, nodes, _ = parse_fdt(blob)
+            self.assertEqual(nodes["/images/kernel@1"]["compression"],
+                             (comp + "\0").encode("ascii"))
+            # fdt@1 维持 none（既有行为不动）
+            self.assertEqual(nodes["/images/fdt@1"]["compression"], b"none\0")
+
+    def test_compression_invalid_rejects(self):
+        with self.assertRaises(ValueError):
+            build_fit.build_fit(KERNEL_FIXTURE, DTB_FIXTURE,
+                                compression="bzip2", **DEFAULT_KWARGS)
+
+    def test_compression_cli_default_and_lzma(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kernel_path = os.path.join(tmp, "kernel.bin")
+            dtb_path = os.path.join(tmp, "disk.dtb")
+            with open(kernel_path, "wb") as fh:
+                fh.write(KERNEL_FIXTURE)
+            with open(dtb_path, "wb") as fh:
+                fh.write(DTB_FIXTURE)
+            for extra, expected in (([], b"gzip\0"),
+                                    (["--compression", "lzma"], b"lzma\0"),
+                                    (["--compression", "none"], b"none\0")):
+                out_path = os.path.join(tmp, "rebuilt.fit")
+                stdout = io.StringIO()
+                with contextlib.redirect_stdout(stdout):
+                    rc = build_fit.main(["--kernel-blob", kernel_path,
+                                         "--dtb", dtb_path, "--out", out_path]
+                                        + extra)
+                self.assertEqual(rc, 0)
+                with open(out_path, "rb") as fh:
+                    blob = fh.read()
+                _, nodes, _ = parse_fdt(blob)
+                self.assertEqual(nodes["/images/kernel@1"]["compression"],
+                                 expected)
+
+    # ---- R3.1 收益内核扩展：--fix-lzma-header（FORMAT_ALONE 回解）----
+    def test_fix_lzma_header_roundtrip(self):
+        fixture = bytes(range(256)) * 7  # 1792 字节
+        raw = lzma.compress(fixture, format=lzma.FORMAT_ALONE, preset=6)
+        fixed = build_fit.fix_lzma_header(raw, len(fixture))
+        self.assertEqual(len(fixed), len(raw))    # 总长不变（8 字节原位改写）
+        self.assertEqual(fixed[:5], raw[:5])      # properties + dict size 未动
+        self.assertEqual(fixed[13:], raw[13:])    # 压缩流本体未动
+        self.assertEqual(fixed[5:13], struct.pack("<Q", len(fixture)))
+        self.assertEqual(lzma.decompress(fixed, format=lzma.FORMAT_ALONE),
+                         fixture)
+        # unknown-size 路径消除：手工把 size 字段改回 0xFF..FF 再改写 → 仍可回解
+        corrupted = raw[:5] + b"\xff" * 8 + raw[13:]
+        fixed2 = build_fit.fix_lzma_header(corrupted, len(fixture))
+        self.assertEqual(fixed2[5:13], struct.pack("<Q", len(fixture)))
+        self.assertEqual(lzma.decompress(fixed2, format=lzma.FORMAT_ALONE),
+                         fixture)
+
+    def test_fix_lzma_header_bad_inputs(self):
+        with self.assertRaises(ValueError):
+            build_fit.fix_lzma_header(b"short", 1)              # < 13 字节头部
+        with self.assertRaises(ValueError):
+            build_fit.fix_lzma_header(bytes(20), -1)            # 负数
+        with self.assertRaises(ValueError):
+            build_fit.fix_lzma_header(bytes(20), 1 << 64)       # u64 越界
+
+    def test_fix_lzma_header_cli(self):
+        fixture = b"AX5-LZMA-CLI-FIXTURE" + bytes(range(64))
+        raw = lzma.compress(fixture, format=lzma.FORMAT_ALONE, preset=6)
+        with tempfile.TemporaryDirectory() as tmp:
+            in_path = os.path.join(tmp, "image.lzma")
+            out_path = os.path.join(tmp, "fixed.lzma")
+            with open(in_path, "wb") as fh:
+                fh.write(raw)
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                rc = build_fit.main(["--fix-lzma-header", in_path,
+                                     "--uncompressed-size", str(len(fixture)),
+                                     "--out", out_path])
+            self.assertEqual(rc, 0)
+            self.assertRegex(stdout.getvalue().strip(),
+                             r"^LZMA_HDR_FIXED bytes=\d+ size_field=\d+"
+                             r" sha256=[0-9a-f]{64}$")
+            with open(out_path, "rb") as fh:
+                fixed = fh.read()
+            self.assertEqual(lzma.decompress(fixed,
+                                             format=lzma.FORMAT_ALONE), fixture)
+            # 缺 --uncompressed-size → FIT_BAD exit 2
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = build_fit.main(["--fix-lzma-header", in_path,
+                                     "--out", out_path])
+            self.assertEqual(rc, 2)
+            self.assertTrue(err.getvalue().startswith("FIT_BAD"))
+            self.assertNotIn("Traceback", err.getvalue())
+            # 输入短于 13 字节头部 → FIT_BAD exit 2
+            short_path = os.path.join(tmp, "short.lzma")
+            with open(short_path, "wb") as fh:
+                fh.write(b"\x00" * 5)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = build_fit.main(["--fix-lzma-header", short_path,
+                                     "--uncompressed-size", "10",
+                                     "--out", out_path])
+            self.assertEqual(rc, 2)
+            self.assertTrue(err.getvalue().startswith("FIT_BAD"))
             self.assertNotIn("Traceback", err.getvalue())
 
 

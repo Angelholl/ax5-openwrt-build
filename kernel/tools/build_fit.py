@@ -8,6 +8,16 @@
 
 冻结布局 / 默认值 = 2026-12-19 对原厂 FIT 的实测值（见 docs/plans/ 下的 v20
 计划"任务 4 冻结布局"节）。
+
+收益内核扩展（revenue-kernel-plan.md §5.1 / R3.1，owner 2026-12-20 放行）：
+- --compression {gzip,lzma,none} → kernel@1 compression 属性值；默认 gzip =
+  与归档原厂 FIT 逐字节兼容（4.4 回填测试即回归证）。lzma = LZMA_Alone blob
+  （编码口径钉死在 CI 侧 xz --format=lzma -c preset 6，本工具只打包不压缩）；
+  none = zImage(XZ) 备选路线（data = zImage 原样，预登记，复议后启用）。
+- --fix-lzma-header IN --uncompressed-size N --out OUT → 把 IN 的 LZMA_Alone
+  头部 uncompressed size 字段（第 6–13 字节，1-based；0-based 5..12，u64 LE）
+  改写为 N：8 字节合法赋值、流本体不变，消除 unknown-size（0xFF..FF）路径在
+  QCA 定制 U-Boot 上的不确定性。
 """
 import argparse
 import hashlib
@@ -107,12 +117,17 @@ def _prop_cell(name, value):
 def build_fit(kernel_blob: bytes, dtb_blob: bytes, *, timestamp: int,
               total_size: int, load: int, entry: int, config_name: str,
               description_fit: str, description_kernel: str,
-              description_fdt: str, description_config: str) -> bytes:
+              description_fdt: str, description_config: str,
+              compression: str = "gzip") -> bytes:
     """重建 FIT 镜像，返回字节流（长度 == total_size）。
 
-    参数越界（timestamp/load/entry 不在 0..2^32-1、total_size 为负）或
-    内容长度超过 total_size 时抛 ValueError。
+    compression = kernel@1 compression 属性值（gzip/lzma/none；默认 gzip = 原厂兼容）。
+    参数越界（timestamp/load/entry 不在 0..2^32-1、total_size 为负、compression
+    不在口径内）或内容长度超过 total_size 时抛 ValueError。
     """
+    if compression not in ("gzip", "lzma", "none"):
+        raise ValueError("compression must be one of gzip/lzma/none, got %r"
+                         % (compression,))
     if not 0 <= timestamp <= U32_MAX:
         raise ValueError("timestamp out of 0..2^32-1: %d" % timestamp)
     if total_size < 0:
@@ -139,7 +154,7 @@ def build_fit(kernel_blob: bytes, dtb_blob: bytes, *, timestamp: int,
     s += _prop_str("type", "kernel")
     s += _prop_str("arch", "arm")
     s += _prop_str("os", "linux")
-    s += _prop_str("compression", "gzip")
+    s += _prop_str("compression", compression)
     s += _prop_cell("load", load)
     s += _prop_cell("entry", entry)
     # hash 子节点在标量属性之后
@@ -209,6 +224,23 @@ def build_fit(kernel_blob: bytes, dtb_blob: bytes, *, timestamp: int,
     return image.ljust(total_size, b"\0")
 
 
+def fix_lzma_header(data: bytes, uncompressed_size: int) -> bytes:
+    """改写 LZMA_Alone 头部 uncompressed size 字段（计划 §5.1 口径钉死）。
+
+    头部布局：byte 0 = properties，bytes 1–4 = dict size（u32 LE），
+    bytes 5–12 = uncompressed size（u64 LE）——即「头部第 6–13 字节」（1-based）。
+    8 字节合法赋值、流本体不变；U-Boot LzmaDecode 只读该 size 定长解码，
+    消除 unknown-size 路径（0xFF..FF）在 QCA 定制 U-Boot 上的不确定性。
+    """
+    if len(data) < 13:
+        raise ValueError("LZMA_Alone input shorter than 13-byte header: %d"
+                         % len(data))
+    if not 0 <= uncompressed_size <= 0xFFFFFFFFFFFFFFFF:
+        raise ValueError("uncompressed_size out of u64 range: %d"
+                         % uncompressed_size)
+    return data[:5] + struct.pack("<Q", uncompressed_size) + data[13:]
+
+
 class _FitArgumentParser(argparse.ArgumentParser):
     """参数错误统一走 FIT_BAD 通道：stderr 一行、退出码 2、不抛 traceback。"""
 
@@ -223,12 +255,22 @@ def main(argv=None) -> int:
         description="Rebuild an AX5 FIT image from a kernel blob and a DTB "
                     "(deterministic, stdlib only).",
     )
-    parser.add_argument("--kernel-blob", required=True,
-                        help="path of the kernel Image blob (required)")
-    parser.add_argument("--dtb", required=True,
-                        help="path of the DTB blob (required)")
-    parser.add_argument("--out", required=True,
-                        help="output FIT file path (required)")
+    parser.add_argument("--kernel-blob",
+                        help="path of the kernel blob (required in FIT mode)")
+    parser.add_argument("--dtb",
+                        help="path of the DTB blob (required in FIT mode)")
+    parser.add_argument("--out", help="output file path (required)")
+    parser.add_argument("--compression", choices=("gzip", "lzma", "none"),
+                        default="gzip",
+                        help="kernel@1 compression property (default: gzip, "
+                             "byte-compatible with the archived production FIT)")
+    parser.add_argument("--fix-lzma-header", metavar="IN.lzma",
+                        help="mode: rewrite the LZMA_Alone header size field "
+                             "of IN (requires --uncompressed-size and --out; "
+                             "writes nothing else)")
+    parser.add_argument("--uncompressed-size", type=int,
+                        help="actual uncompressed Image length in bytes "
+                             "(required with --fix-lzma-header)")
     parser.add_argument("--timestamp", type=lambda s: int(s, 0),
                         default=DEFAULT_TIMESTAMP,
                         help="FIT timestamp, hex or decimal (default: %d)"
@@ -262,6 +304,39 @@ def main(argv=None) -> int:
         sys.stderr.write("FIT_BAD %s\n" % reason)
         return 2
 
+    if args.fix_lzma_header is not None:
+        # --fix-lzma-header 模式：只改写 LZMA_Alone 头部 size 字段，不触碰 FIT 打包
+        if args.uncompressed_size is None:
+            return bad("--uncompressed-size is required with --fix-lzma-header")
+        if not args.out:
+            return bad("--out is required with --fix-lzma-header")
+        try:
+            with open(args.fix_lzma_header, "rb") as fh:
+                lzma_data = fh.read()
+        except OSError as exc:
+            return bad("cannot read %r: %s" % (args.fix_lzma_header, exc))
+        try:
+            fixed = fix_lzma_header(lzma_data, args.uncompressed_size)
+        except ValueError as exc:
+            return bad(str(exc))
+        try:
+            with open(args.out, "wb") as fh:
+                fh.write(fixed)
+        except OSError as exc:
+            return bad("cannot write output %r: %s" % (args.out, exc))
+        sys.stdout.write("LZMA_HDR_FIXED bytes=%d size_field=%d sha256=%s\n"
+                         % (len(fixed), args.uncompressed_size,
+                            hashlib.sha256(fixed).hexdigest()))
+        return 0
+
+    missing = [flag for flag, value in (
+        ("--kernel-blob", args.kernel_blob),
+        ("--dtb", args.dtb),
+        ("--out", args.out)) if not value]
+    if missing:
+        return bad("the following arguments are required: %s"
+                   % ", ".join(missing))
+
     try:
         with open(args.kernel_blob, "rb") as fh:
             kernel_blob = fh.read()
@@ -286,6 +361,7 @@ def main(argv=None) -> int:
             description_kernel=args.description_kernel,
             description_fdt=args.description_fdt,
             description_config=args.description_config,
+            compression=args.compression,
         )
     except (ValueError, struct.error) as exc:
         return bad(str(exc))
