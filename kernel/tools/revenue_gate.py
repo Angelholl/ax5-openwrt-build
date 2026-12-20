@@ -431,8 +431,12 @@ def gate_additive(rev_map, ctl_map, delta_entries, expected_names):
         ctl_form = ctl_map.get(sym, "<absent>")
         rev_form = rev_map.get(sym, "<absent>")
         if kind == "flip":
-            if ctl_form != "n":
-                violations.append("delta 翻转 %s: ctl 侧形态 %s != not-set" % (sym, ctl_form))
+            # §3.2 =y 行双形态：基线 "is not set" → 原位翻转；基线不存在 → 文末追加。
+            # ctl 侧接受 n 或 <absent> 两形态（run 50648405582 首跑校准：CONFIG_ZRAM
+            # 为追加形态——基线 config 无该符号行，原检查仅接受 n 致误红）。
+            if ctl_form not in ("n", "<absent>"):
+                violations.append("delta 翻转 %s: ctl 侧形态 %s != not-set/absent"
+                                  % (sym, ctl_form))
             if rev_form != "y":
                 violations.append("delta 翻转 %s: rev 侧 %s != y" % (sym, rev_form))
         elif kind == "value":

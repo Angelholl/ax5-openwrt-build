@@ -228,6 +228,44 @@ class AdditiveGateTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue(any("ctl 侧已存在" in v for v in violations))
 
+    def test_flip_absent_ctl_green(self):
+        """§3.2 追加形态：delta =y 行基线缺席（非 not-set）→ 文末追加，合法落位。
+
+        出处：run 50648405582 首跑校准——CONFIG_ZRAM 在 ctl 侧 config-final 无
+        任何符号行（Kconfig 可见性依赖未满足），delta 追加后 olddefconfig 物化
+        =y；原检查仅接受 ctl "n" 致误红（GATE_RED 唯一违规项）。
+        """
+        delta, ctl, rev, expected = mk_additive()
+        delta = delta + [("flip", "CONFIG_ZRAM_APPEND", None)]
+        rev = dict(rev)
+        rev["CONFIG_ZRAM_APPEND"] = "y"
+        ok, violations, _ = rg.gate_additive(rev, ctl, delta, expected)
+        self.assertTrue(ok, violations)
+
+    def test_flip_ctl_y_red(self):
+        """重复加法守护不放宽：ctl 已 =y + delta =y → 红。"""
+        delta, ctl, rev, expected = mk_additive()
+        delta = delta + [("flip", "CONFIG_DUP", None)]
+        ctl = dict(ctl)
+        ctl["CONFIG_DUP"] = "y"
+        rev = dict(rev)
+        rev["CONFIG_DUP"] = "y"
+        ok, violations, _ = rg.gate_additive(rev, ctl, delta, expected)
+        self.assertFalse(ok)
+        self.assertTrue(any("delta 翻转 CONFIG_DUP" in v for v in violations))
+
+    def test_flip_ctl_m_red(self):
+        """=m 不变式：delta =y 行撞 ctl =m → 红。"""
+        delta, ctl, rev, expected = mk_additive()
+        delta = delta + [("flip", "CONFIG_BAR_M", None)]
+        ctl = dict(ctl)
+        ctl["CONFIG_BAR_M"] = "m"
+        rev = dict(rev)
+        rev["CONFIG_BAR_M"] = "y"
+        ok, violations, _ = rg.gate_additive(rev, ctl, delta, expected)
+        self.assertFalse(ok)
+        self.assertTrue(any("delta 翻转 CONFIG_BAR_M" in v for v in violations))
+
 
 # --------------------------------------------------------------------------
 # ② 符号门
