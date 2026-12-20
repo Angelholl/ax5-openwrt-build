@@ -1,0 +1,663 @@
+# 收益内核工作流（revenue-kernel-plan.md §4.1；owner 2026-12-20 放行 + 择树 tree-b，
+# DEC-20261220-02 补记7）。母本 = v20 kernel-replicate.yml 的 tree-b job（B1–B18）
+# 机械替换：克隆路径 / pin 点 / KD 段 / artifact 名循 B-job 先例（openwrt-a = 工具链树，
+# linux-b = 内核树 KD）；config 与工具零改动；kernel-replicate.yml 本身零修改（单变量）。
+# 双 job 并行（无 needs，失败域隔离）：
+#   ctl-b = 对照组（基线 config cp 注入；基线回归锚，应逐字节复现 run-3 tree-b）；
+#   rev-b = 收益组（R13 apply_revenue_delta.py 加法注入 + DELTA_PRE/G-REV 22 锚 +
+#           G5 收紧 148/147 + G-VM vermagic 全匹配 + G-SIZE 双压缩预算 3,881,136）。
+# 两 job 唯一影响构建输入的差别 = config delta（rev-b 另有 xz-utils、R15 度量步、
+# summary 增行与门步强化——不触碰构建产物字节面）。
+# 命名映射（D-20261220-05 落档）：计划草拟 ctl-a/rev-a（tree-a 母本形态）→ owner 择
+# tree-b 后机械替换为 ctl-b/rev-b；产物 v20ctl-tree-b / v20rev-tree-b；日志 log-c-* /
+# log-r-*；自检与 YAML 解析目标 = 本文件。
+name: Kernel Replicate Revenue v20 (tree-b ctl+rev dual job)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ctl-b:
+    name: Revenue ctl-b (tree-b base config control — baseline regression anchor)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - name: C1 Checkout
+        uses: actions/checkout@v4
+
+      - name: C2 Free Disk Space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: C3 Static self-check STATIC-SELF-CHECK-MARKER
+        run: |
+          set -euo pipefail
+          # 模式与报错文案都不得出现连续字面量（否则被本自检命中必红）：
+          if grep -nE 'continue-on''-error' .github/workflows/kernel-replicate-revenue.yml | grep -vF STATIC-SELF-CHECK-MARKER; then
+            echo 'SELF_CHECK_BAD: forbidden key present'; exit 1
+          fi
+
+      - name: C4 Host dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          DEBIAN_FRONTEND=noninteractive sudo apt-get -y install build-essential perl python3 python3-distutils \
+            flex bison bc gawk gettext git rsync unzip zlib1g-dev libncurses5-dev libssl-dev libelf-dev \
+            libxml-parser-perl sharutils subversion ocaml-nox libfdt-dev device-tree-compiler u-boot-tools \
+            pkg-config curl wget file kmod python3-yaml
+          python3 -c "import yaml; yaml.safe_load(open('.github/workflows/kernel-replicate-revenue.yml'))"
+
+      - name: C5 Timestamp self-check
+        run: |
+          set -euo pipefail
+          [ "$(perl -e 'print scalar gmtime(1712832132)')" = "Thu Apr 11 10:42:12 2024" ] || { echo TS_BAD; exit 1; }
+
+      - name: C6 Clone tree A (toolchain source)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --single-branch --branch Redmi-AX5 \
+            https://github.com/xmb505/ax5-32bit-wrt openwrt-a
+          [ "$(git -C openwrt-a rev-parse HEAD)" = "fa6134e5c4a373a95e6da603adb35f34ae11b14e" ] \
+            || { echo PIN_BAD; exit 1; }
+
+      - name: C7 version.date pin
+        run: |
+          set -euo pipefail
+          echo 1712832132 > openwrt-a/version.date
+          # 无条件覆写：getver.sh 的 try_version 优先读树顶 version，钉 REVISION = 原厂值
+          echo r0-76823685b > openwrt-a/version
+          [ "$(cat openwrt-a/version)" = "r0-76823685b" ] || { echo REV_BAD; exit 1; }
+          [ "$(TOPDIR="$PWD/openwrt-a" bash openwrt-a/scripts/getver.sh)" = "r0-76823685b" ] || { echo REV_BAD; exit 1; }
+          [ "$(cat openwrt-a/version.date)" = "1712832132" ] || { echo TS_BAD; exit 1; }
+          [ "$(perl -e 'print scalar gmtime(shift)' "$(cat openwrt-a/version.date)")" = "Thu Apr 11 10:42:12 2024" ] || { echo TS_BAD; exit 1; }
+
+      - name: C8 Seed config
+        run: |
+          set -euo pipefail
+          cat > openwrt-a/.config <<'CONF'
+          # v20 seed: target lock only; kernel config is injected directly into the kernel tree later
+          CONFIG_TARGET_ipq60xx=y
+          CONFIG_TARGET_ipq60xx_ipq60xx_32=y
+          CONF
+          rc=0; make -C openwrt-a defconfig || rc=$?
+          [ "$rc" -eq 0 ] || echo "NOTE: make defconfig rc=$rc（QSDK 顶层 Kconfig 递归依赖已知告警，rmoyulong 实证可继续）；以下内容门禁为准"
+          grep -qx 'CONFIG_TARGET_ipq60xx_ipq60xx_32=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+          grep -q '^CONFIG_TARGET_SUBTARGET="ipq60xx_32"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+          grep -qx 'CONFIG_USE_MUSL=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+          grep -qx 'CONFIG_GCC_VERSION="7\.5\.0"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+          grep -qx 'CONFIG_ARCH="arm"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+
+      - name: C9 Download sources
+        run: |
+          set -euo pipefail
+          make -C openwrt-a download -j8
+          find openwrt-a/dl -size -1024c -exec ls -l {} \;
+          find openwrt-a/dl -size -1024c -exec rm -f {} \;
+          # glob 循环判非空（不用 ls|head：head 提前退出会让 ls 吃 SIGPIPE，pipefail 下误触 DL_BAD）
+          DL_OK=0; for f in openwrt-a/dl/gcc-7.5.0.tar.*; do [ -s "$f" ] && { DL_OK=1; break; }; done
+          [ "$DL_OK" = "1" ] || { echo DL_BAD; exit 1; }
+          DL_OK=0; for f in openwrt-a/dl/binutils-*.tar.*; do [ -s "$f" ] && { DL_OK=1; break; }; done
+          [ "$DL_OK" = "1" ] || { echo DL_BAD; exit 1; }
+
+      - name: C10 Build host tools
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=1712832132
+          make -C openwrt-a tools/install -j"$(nproc)" 2>&1 | tee log-c-tools.txt
+
+      - name: C11 Build toolchain
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=1712832132
+          make -C openwrt-a toolchain/install -j"$(nproc)" 2>&1 | tee log-c-toolchain.txt
+
+      - name: C12 Clone tree B
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --single-branch --branch NHSS.QSDK.12.2 \
+            https://github.com/CodeLinaro-mirror/qsdk_oss_kernel_linux-ipq-5.4 linux-b
+          [ "$(git -C linux-b rev-parse HEAD)" = "d4b74ee3b5f65dcd6f26797eab957846ab03b3ad" ] || { echo PIN_BAD; exit 1; }
+          rm -rf linux-b/.git
+          touch linux-b/.scmversion
+
+      - name: C13 Inject config + olddefconfig
+        run: |
+          set -euo pipefail
+          KD="$PWD/linux-b"
+          [ -f "$KD/Makefile" ] || { echo KD_BAD; exit 1; }
+          grep -q '^SUBLEVEL = 213' "$KD/Makefile" || { echo KD_BAD; exit 1; }
+          TC=$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*')
+          [ "$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*' | wc -l)" = "1" ] || { echo TC_BAD; exit 1; }
+          case "$TC" in *gcc-7.5.0_musl*) ;; *) echo TC_BAD; exit 1;; esac
+          TC_BIN="$TC/bin"; CROSS="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-"
+          export SOURCE_DATE_EPOCH=1712832132
+          GCC_ALL=$("$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" --version); GCC_LINE=${GCC_ALL%%$'\n'*}
+          case "$GCC_LINE" in arm-openwrt-linux-muslgnueabi-gcc\ *) ;; *) echo TC_BAD; exit 1;; esac
+          case "$GCC_LINE" in *"OpenWrt GCC 7.5.0 r0-76823685b"*) ;; *) echo REV_BAD; exit 1;; esac
+          KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
+          [ "$(md5sum kernel/phase0/kernel-config.txt | cut -d' ' -f1)" = "37109a0fd17168b53157baf1bf74c5cc" ] || { echo CFG_MD5_BAD; exit 1; }
+          touch "$KD/.scmversion"
+          cp kernel/phase0/kernel-config.txt "$KD/.config"
+          make -C "$KD" ARCH=arm CROSS_COMPILE="$CROSS" \
+            CC="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" \
+            KBUILD_HAVE_NLS=no KBUILD_BUILD_USER=mosheng KBUILD_BUILD_HOST=mosheng \
+            KBUILD_BUILD_VERSION=0 KBUILD_BUILD_TIMESTAMP="Thu Apr 11 10:42:12 2024" \
+            KERNELRELEASE=5.4.213 CONFIG_SHELL=/bin/bash cmd_syscalls= \
+            olddefconfig 2>&1 | tee log-c-olddefconfig.txt
+          grep -qx 'CONFIG_GCC_VERSION=70500' "$KD/.config" || { echo G6_BAD; exit 1; }
+
+      - name: C14 Build Image + modules
+        run: |
+          set -euo pipefail
+          KD="$PWD/linux-b"
+          [ -f "$KD/Makefile" ] || { echo KD_BAD; exit 1; }
+          grep -q '^SUBLEVEL = 213' "$KD/Makefile" || { echo KD_BAD; exit 1; }
+          TC=$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*')
+          [ "$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*' | wc -l)" = "1" ] || { echo TC_BAD; exit 1; }
+          case "$TC" in *gcc-7.5.0_musl*) ;; *) echo TC_BAD; exit 1;; esac
+          TC_BIN="$TC/bin"; CROSS="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-"
+          export SOURCE_DATE_EPOCH=1712832132
+          GCC_ALL=$("$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" --version); GCC_LINE=${GCC_ALL%%$'\n'*}
+          case "$GCC_LINE" in arm-openwrt-linux-muslgnueabi-gcc\ *) ;; *) echo TC_BAD; exit 1;; esac
+          case "$GCC_LINE" in *"OpenWrt GCC 7.5.0 r0-76823685b"*) ;; *) echo REV_BAD; exit 1;; esac
+          KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
+          make -C "$KD" ARCH=arm CROSS_COMPILE="$CROSS" \
+            CC="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" \
+            KBUILD_HAVE_NLS=no KBUILD_BUILD_USER=mosheng KBUILD_BUILD_HOST=mosheng \
+            KBUILD_BUILD_VERSION=0 KBUILD_BUILD_TIMESTAMP="Thu Apr 11 10:42:12 2024" \
+            KERNELRELEASE=5.4.213 CONFIG_SHELL=/bin/bash cmd_syscalls= \
+            HOSTCFLAGS="-O2 -Wall -Wmissing-prototypes -Wstrict-prototypes" \
+            Image modules -j"$(nproc)" 2>&1 | tee log-c-image.txt
+
+      - name: C15 Collect + summary
+        run: |
+          set -euo pipefail
+          KD="$PWD/linux-b"
+          [ -f "$KD/Makefile" ] || { echo KD_BAD; exit 1; }
+          grep -q '^SUBLEVEL = 213' "$KD/Makefile" || { echo KD_BAD; exit 1; }
+          TC=$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*')
+          [ "$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*' | wc -l)" = "1" ] || { echo TC_BAD; exit 1; }
+          case "$TC" in *gcc-7.5.0_musl*) ;; *) echo TC_BAD; exit 1;; esac
+          TC_BIN="$TC/bin"; CROSS="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-"
+          export SOURCE_DATE_EPOCH=1712832132
+          GCC_ALL=$("$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" --version); GCC_LINE=${GCC_ALL%%$'\n'*}
+          case "$GCC_LINE" in arm-openwrt-linux-muslgnueabi-gcc\ *) ;; *) echo TC_BAD; exit 1;; esac
+          case "$GCC_LINE" in *"OpenWrt GCC 7.5.0 r0-76823685b"*) ;; *) echo REV_BAD; exit 1;; esac
+          KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
+          OUT=out/tree-b; mkdir -p "$OUT"
+          cp "$KD/arch/arm/boot/Image" "$KD/System.map" "$KD/Module.symvers" "$OUT/"
+          gzip -n -c "$KD/vmlinux" > "$OUT/vmlinux.gz"
+          VM_SIZE=$(stat -c %s "$KD/vmlinux")
+          VM_SHA=$(gzip -dc "$OUT/vmlinux.gz" | sha256sum | cut -d' ' -f1)
+          cp "$KD/.config" "$OUT/config-final.txt"
+          ( cd "$KD" && find . -name '*.ko' | LC_ALL=C sort ) > "$OUT/ko-list.txt"
+          tar -C "$KD" -czf "$OUT/modules.tar.gz" -T "$PWD/$OUT/ko-list.txt"
+          # 同口径归一化（E9）：原厂 /lib/modules 下是 OpenWrt rstrip（scripts/strip-kmod.sh）处理过的安装态模块，
+          # 逐字节比对须用树 A 自带的同一脚本处理副本；原样 .ko 已留在 modules.tar.gz 作证据。
+          # scratch 放工作区根（artifact 目录之外，不上传）；两变体各用一份从内核树重新复制的独立拷贝，保留层级，原地改写。
+          SKS="$PWD/openwrt-a/scripts/strip-kmod.sh"; KL="$PWD/$OUT/ko-list.txt"
+          for VARIANT in ks noks; do
+            RD="$PWD/rstrip-tree-b-$VARIANT"; rm -rf "$RD"; mkdir -p "$RD"
+            tar -C "$KD" -cf - -T "$KL" | tar -C "$RD" -xf -
+            while IFS= read -r f; do
+              if [ "$VARIANT" = "ks" ]; then env -u NO_RENAME -u KEEP_BUILD_ID CROSS="$CROSS" KEEP_SYMBOLS=1 bash "$SKS" "$RD/${f#./}" </dev/null
+              else env -u KEEP_SYMBOLS -u NO_RENAME -u KEEP_BUILD_ID CROSS="$CROSS" bash "$SKS" "$RD/${f#./}" </dev/null; fi || { echo "RSTRIP_BAD $VARIANT $f"; exit 1; }
+              # strip-kmod.sh 无 set -e（失败会被末行 rm -f 掩盖）：逐模块正向校验 .comment 与 .debug_* 节确已不在
+              SECS=$("$CROSS"readelf -SW "$RD/${f#./}") || { echo "RSTRIP_BAD $VARIANT $f"; exit 1; }
+              case "$SECS" in *.comment*|*.debug_*) echo "RSTRIP_BAD $VARIANT $f"; exit 1;; esac
+            done < "$KL"
+            if [ "$VARIANT" = "ks" ]; then PKG=modules-rstrip.tar.gz; else PKG=modules-rstrip-noks.tar.gz; fi
+            tar -C "$RD" -czf "$OUT/$PKG" -T "$KL"
+            [ "$(tar -tzf "$OUT/$PKG" | wc -l)" = "$(wc -l < "$KL")" ] || { echo "RSTRIP_BAD $VARIANT tar-count"; exit 1; }
+          done
+          KO_N=$(wc -l < "$OUT/ko-list.txt")
+          # awk 计数：grep -c 零命中退出码为 1，set -e 下会杀步
+          M_COUNT=$(awk '/=m$/{n++} END{print n+0}' "$OUT/config-final.txt")
+          # 防 SIGPIPE：BANNER 直读文件（无上游写端，grep -m1 安全）；GCCSTR 参数展开取首行（无 head）
+          BANNER=$(LC_ALL=C grep -a -m1 -o 'Linux version [ -~]*' "$OUT/Image") || { echo G3_BAD; exit 1; }
+          {
+            echo "tree=b"; echo "kernelversion=$KV"; echo "gcc=$GCC_LINE"; echo "banner=$BANNER"
+            echo "source_date_epoch=1712832132"; echo "kbuild_timestamp=Thu Apr 11 10:42:12 2024"
+            echo "kbuild_user_host=mosheng@mosheng"; echo "ko_count=$KO_N"; echo "config_m_count=$M_COUNT"
+            echo "vmlinux_gz=$(stat -c %s "$OUT/vmlinux.gz") $(sha256sum "$OUT/vmlinux.gz" | cut -d' ' -f1)"
+            echo "vmlinux_size=$VM_SIZE"; echo "vmlinux_sha256=$VM_SHA"
+            for f in Image config-final.txt System.map Module.symvers modules.tar.gz modules-rstrip.tar.gz modules-rstrip-noks.tar.gz; do
+              echo "$f=$(stat -c %s "$OUT/$f") $(sha256sum "$OUT/$f" | cut -d' ' -f1)"
+            done
+          } > "$OUT/summary.txt"
+
+      - name: C16 Gates
+        run: |
+          set -euo pipefail
+          KD="$PWD/linux-b"
+          [ -f "$KD/Makefile" ] || { echo KD_BAD; exit 1; }
+          grep -q '^SUBLEVEL = 213' "$KD/Makefile" || { echo KD_BAD; exit 1; }
+          TC=$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*')
+          [ "$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*' | wc -l)" = "1" ] || { echo TC_BAD; exit 1; }
+          case "$TC" in *gcc-7.5.0_musl*) ;; *) echo TC_BAD; exit 1;; esac
+          TC_BIN="$TC/bin"; CROSS="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-"
+          export SOURCE_DATE_EPOCH=1712832132
+          GCC_ALL=$("$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" --version); GCC_LINE=${GCC_ALL%%$'\n'*}
+          case "$GCC_LINE" in arm-openwrt-linux-muslgnueabi-gcc\ *) ;; *) echo TC_BAD; exit 1;; esac
+          case "$GCC_LINE" in *"OpenWrt GCC 7.5.0 r0-76823685b"*) ;; *) echo REV_BAD; exit 1;; esac
+          KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
+          OUT=out/tree-b
+          for f in Image vmlinux.gz config-final.txt System.map Module.symvers modules.tar.gz modules-rstrip.tar.gz modules-rstrip-noks.tar.gz ko-list.txt summary.txt; do
+            test -s "$OUT/$f" || { echo "G1_BAD: $f"; exit 1; }
+          done
+          KO_N=$(wc -l < "$OUT/ko-list.txt")
+          [ "$KV" = "5.4.213" ] || { echo "G2_BAD: kernelversion=$KV"; exit 1; }
+          grep -aq 'Linux version 5.4.213' "$OUT/Image" || { echo G3_BAD; exit 1; }
+          grep -aq '(mosheng@mosheng)' "$OUT/Image" || { echo G3_BAD; exit 1; }
+          grep -aq '#0 SMP PREEMPT Thu Apr 11 10:42:12 2024' "$OUT/Image" || { echo G3_BAD; exit 1; }
+          grep -qx 'CONFIG_CC_IS_GCC=y' "$OUT/config-final.txt" || { echo G6_BAD; exit 1; }
+          grep -qx 'CONFIG_GCC_VERSION=70500' "$OUT/config-final.txt" || { echo G6_BAD; exit 1; }
+          VM_TARGET='5.4.213 SMP preempt mod_unload ARMv7 p2v8 '; VM_OK=0; VM_N=0
+          while IFS= read -r f; do
+            v=$(modinfo -F vermagic "$KD/${f#./}" 2>/dev/null) || continue
+            VM_N=$((VM_N+1)); [ "$v" = "$VM_TARGET" ] && VM_OK=$((VM_OK+1))
+          done < "$OUT/ko-list.txt"
+          [ "$VM_OK" -ge 1 ] || { echo "G4_BAD: vermagic 0/$VM_N"; exit 1; }
+          [ "$KO_N" -ge 120 ] || { echo "G5_BAD: ko_count=$KO_N (硬下限 120；config_m_count 待观测)"; exit 1; }
+          echo "GATES_PASS b: ko=$KO_N vermagic=$VM_OK/$VM_N"
+
+      - name: C17 Pack logs
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p out/tree-b; shopt -s nullglob; logs=(log-c-*.txt)
+          if [ ${#logs[@]} -gt 0 ]; then tar czf out/tree-b/build-log.tar.gz "${logs[@]}"; else touch out/tree-b/build-log.absent; fi
+
+      - name: C18 Upload ctl-b artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v20ctl-tree-b-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out/tree-b/
+          retention-days: 30
+
+  rev-b:
+    name: Revenue rev-b (tree-b + additive revenue delta — LZMA main route)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - name: R1 Checkout
+        uses: actions/checkout@v4
+
+      - name: R2 Free Disk Space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: R3 Static self-check STATIC-SELF-CHECK-MARKER
+        run: |
+          set -euo pipefail
+          # 模式与报错文案都不得出现连续字面量（否则被本自检命中必红）：
+          if grep -nE 'continue-on''-error' .github/workflows/kernel-replicate-revenue.yml | grep -vF STATIC-SELF-CHECK-MARKER; then
+            echo 'SELF_CHECK_BAD: forbidden key present'; exit 1
+          fi
+
+      - name: R4 Host dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          DEBIAN_FRONTEND=noninteractive sudo apt-get -y install build-essential perl python3 python3-distutils \
+            flex bison bc gawk gettext git rsync unzip zlib1g-dev libncurses5-dev libssl-dev libelf-dev \
+            libxml-parser-perl sharutils subversion ocaml-nox libfdt-dev device-tree-compiler u-boot-tools \
+            pkg-config curl wget file kmod python3-yaml xz-utils
+          # 收益内核：lzma-alone 压缩器可用性断言（§4.1：apt 清单加 xz-utils）
+          command -v xz >/dev/null || { echo XZTOOLS_BAD; exit 1; }
+          command -v lzma >/dev/null || { echo XZTOOLS_BAD; exit 1; }
+          python3 -c "import yaml; yaml.safe_load(open('.github/workflows/kernel-replicate-revenue.yml'))"
+
+      - name: R5 Timestamp self-check
+        run: |
+          set -euo pipefail
+          [ "$(perl -e 'print scalar gmtime(1712832132)')" = "Thu Apr 11 10:42:12 2024" ] || { echo TS_BAD; exit 1; }
+
+      - name: R6 Clone tree A (toolchain source)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --single-branch --branch Redmi-AX5 \
+            https://github.com/xmb505/ax5-32bit-wrt openwrt-a
+          [ "$(git -C openwrt-a rev-parse HEAD)" = "fa6134e5c4a373a95e6da603adb35f34ae11b14e" ] \
+            || { echo PIN_BAD; exit 1; }
+
+      - name: R7 version.date pin
+        run: |
+          set -euo pipefail
+          echo 1712832132 > openwrt-a/version.date
+          # 无条件覆写：getver.sh 的 try_version 优先读树顶 version，钉 REVISION = 原厂值
+          echo r0-76823685b > openwrt-a/version
+          [ "$(cat openwrt-a/version)" = "r0-76823685b" ] || { echo REV_BAD; exit 1; }
+          [ "$(TOPDIR="$PWD/openwrt-a" bash openwrt-a/scripts/getver.sh)" = "r0-76823685b" ] || { echo REV_BAD; exit 1; }
+          [ "$(cat openwrt-a/version.date)" = "1712832132" ] || { echo TS_BAD; exit 1; }
+          [ "$(perl -e 'print scalar gmtime(shift)' "$(cat openwrt-a/version.date)")" = "Thu Apr 11 10:42:12 2024" ] || { echo TS_BAD; exit 1; }
+
+      - name: R8 Seed config
+        run: |
+          set -euo pipefail
+          cat > openwrt-a/.config <<'CONF'
+          # v20 seed: target lock only; kernel config is injected directly into the kernel tree later
+          CONFIG_TARGET_ipq60xx=y
+          CONFIG_TARGET_ipq60xx_ipq60xx_32=y
+          CONF
+          rc=0; make -C openwrt-a defconfig || rc=$?
+          [ "$rc" -eq 0 ] || echo "NOTE: make defconfig rc=$rc（QSDK 顶层 Kconfig 递归依赖已知告警，rmoyulong 实证可继续）；以下内容门禁为准"
+          grep -qx 'CONFIG_TARGET_ipq60xx_ipq60xx_32=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+          grep -q '^CONFIG_TARGET_SUBTARGET="ipq60xx_32"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+          grep -qx 'CONFIG_USE_MUSL=y' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+          grep -qx 'CONFIG_GCC_VERSION="7\.5\.0"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+          grep -qx 'CONFIG_ARCH="arm"' openwrt-a/.config || { echo DEFCONF_BAD; exit 1; }
+
+      - name: R9 Download sources
+        run: |
+          set -euo pipefail
+          make -C openwrt-a download -j8
+          find openwrt-a/dl -size -1024c -exec ls -l {} \;
+          find openwrt-a/dl -size -1024c -exec rm -f {} \;
+          # glob 循环判非空（不用 ls|head：head 提前退出会让 ls 吃 SIGPIPE，pipefail 下误触 DL_BAD）
+          DL_OK=0; for f in openwrt-a/dl/gcc-7.5.0.tar.*; do [ -s "$f" ] && { DL_OK=1; break; }; done
+          [ "$DL_OK" = "1" ] || { echo DL_BAD; exit 1; }
+          DL_OK=0; for f in openwrt-a/dl/binutils-*.tar.*; do [ -s "$f" ] && { DL_OK=1; break; }; done
+          [ "$DL_OK" = "1" ] || { echo DL_BAD; exit 1; }
+
+      - name: R10 Build host tools
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=1712832132
+          make -C openwrt-a tools/install -j"$(nproc)" 2>&1 | tee log-r-tools.txt
+
+      - name: R11 Build toolchain
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=1712832132
+          make -C openwrt-a toolchain/install -j"$(nproc)" 2>&1 | tee log-r-toolchain.txt
+
+      - name: R12 Clone tree B
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --single-branch --branch NHSS.QSDK.12.2 \
+            https://github.com/CodeLinaro-mirror/qsdk_oss_kernel_linux-ipq-5.4 linux-b
+          [ "$(git -C linux-b rev-parse HEAD)" = "d4b74ee3b5f65dcd6f26797eab957846ab03b3ad" ] || { echo PIN_BAD; exit 1; }
+          rm -rf linux-b/.git
+          touch linux-b/.scmversion
+
+      - name: R13 Inject config + olddefconfig (additive revenue delta)
+        run: |
+          set -euo pipefail
+          KD="$PWD/linux-b"
+          [ -f "$KD/Makefile" ] || { echo KD_BAD; exit 1; }
+          grep -q '^SUBLEVEL = 213' "$KD/Makefile" || { echo KD_BAD; exit 1; }
+          TC=$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*')
+          [ "$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*' | wc -l)" = "1" ] || { echo TC_BAD; exit 1; }
+          case "$TC" in *gcc-7.5.0_musl*) ;; *) echo TC_BAD; exit 1;; esac
+          TC_BIN="$TC/bin"; CROSS="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-"
+          export SOURCE_DATE_EPOCH=1712832132
+          GCC_ALL=$("$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" --version); GCC_LINE=${GCC_ALL%%$'\n'*}
+          case "$GCC_LINE" in arm-openwrt-linux-muslgnueabi-gcc\ *) ;; *) echo TC_BAD; exit 1;; esac
+          case "$GCC_LINE" in *"OpenWrt GCC 7.5.0 r0-76823685b"*) ;; *) echo REV_BAD; exit 1;; esac
+          KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
+          [ "$(md5sum kernel/phase0/kernel-config.txt | cut -d' ' -f1)" = "37109a0fd17168b53157baf1bf74c5cc" ] || { echo CFG_MD5_BAD; exit 1; }
+          # 收益内核 R13：加法注入（§4.2 权威直接注入同构，cp → apply_revenue_delta.py；§3.2 规则硬编码）
+          python3 kernel/tools/apply_revenue_delta.py \
+            --base kernel/phase0/kernel-config.txt \
+            --delta kernel/phase0/revenue-delta.txt \
+            --out "$KD/.config"
+          # 加法锚前置断言（olddefconfig 前，delta 落点核对；§3.2 kconfig 静默丢弃兜底第一道）
+          for anchor in \
+            'CONFIG_SWAP=y' \
+            'CONFIG_ZSMALLOC=y' \
+            'CONFIG_ZRAM=y' \
+            'CONFIG_SLUB_DEBUG=y' \
+            'CONFIG_PROC_PAGE_MONITOR=y' \
+            'CONFIG_DETECT_HUNG_TASK=y' \
+            'CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=300' \
+            'CONFIG_KALLSYMS=y' \
+            '# CONFIG_KALLSYMS_ALL is not set' \
+            '# CONFIG_SLUB_DEBUG_ON is not set' \
+            '# CONFIG_BOOTPARAM_HUNG_TASK_PANIC is not set'; do
+            grep -qxF "$anchor" "$KD/.config" || { echo "DELTA_PRE_BAD $anchor"; exit 1; }
+          done
+          touch "$KD/.scmversion"
+          make -C "$KD" ARCH=arm CROSS_COMPILE="$CROSS" \
+            CC="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" \
+            KBUILD_HAVE_NLS=no KBUILD_BUILD_USER=mosheng KBUILD_BUILD_HOST=mosheng \
+            KBUILD_BUILD_VERSION=0 KBUILD_BUILD_TIMESTAMP="Thu Apr 11 10:42:12 2024" \
+            KERNELRELEASE=5.4.213 CONFIG_SHELL=/bin/bash cmd_syscalls= \
+            olddefconfig 2>&1 | tee log-r-olddefconfig.txt
+          grep -qx 'CONFIG_GCC_VERSION=70500' "$KD/.config" || { echo G6_BAD; exit 1; }
+          # G-REV 终版锚断言（olddefconfig 后 22 锚 = 11 delta〔7 =y + 1 值行 + 3 显式 n〕+ 11 未动项；§3.1/§3.2）
+          for anchor in \
+            'CONFIG_SWAP=y' \
+            'CONFIG_ZSMALLOC=y' \
+            'CONFIG_ZRAM=y' \
+            'CONFIG_SLUB_DEBUG=y' \
+            'CONFIG_PROC_PAGE_MONITOR=y' \
+            'CONFIG_DETECT_HUNG_TASK=y' \
+            'CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=300' \
+            'CONFIG_KALLSYMS=y' \
+            '# CONFIG_KALLSYMS_ALL is not set' \
+            '# CONFIG_SLUB_DEBUG_ON is not set' \
+            '# CONFIG_BOOTPARAM_HUNG_TASK_PANIC is not set' \
+            'CONFIG_LOCALVERSION=""' \
+            'CONFIG_PANIC_ON_OOPS=y' \
+            'CONFIG_PANIC_ON_OOPS_VALUE=1' \
+            'CONFIG_PANIC_TIMEOUT=5' \
+            'CONFIG_CGROUPS=y' \
+            'CONFIG_MEMCG=y' \
+            'CONFIG_MEMCG_KMEM=y' \
+            'CONFIG_KERNEL_XZ=y' \
+            'CONFIG_CRYPTO_LZO=y' \
+            'CONFIG_LZO_COMPRESS=y' \
+            'CONFIG_LZO_DECOMPRESS=y'; do
+            grep -qxF "$anchor" "$KD/.config" || { echo "GREV_BAD $anchor"; exit 1; }
+          done
+          echo "GREV_ANCHORS_PASS 22/22"
+
+      - name: R14 Build Image + modules
+        run: |
+          set -euo pipefail
+          KD="$PWD/linux-b"
+          [ -f "$KD/Makefile" ] || { echo KD_BAD; exit 1; }
+          grep -q '^SUBLEVEL = 213' "$KD/Makefile" || { echo KD_BAD; exit 1; }
+          TC=$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*')
+          [ "$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*' | wc -l)" = "1" ] || { echo TC_BAD; exit 1; }
+          case "$TC" in *gcc-7.5.0_musl*) ;; *) echo TC_BAD; exit 1;; esac
+          TC_BIN="$TC/bin"; CROSS="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-"
+          export SOURCE_DATE_EPOCH=1712832132
+          GCC_ALL=$("$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" --version); GCC_LINE=${GCC_ALL%%$'\n'*}
+          case "$GCC_LINE" in arm-openwrt-linux-muslgnueabi-gcc\ *) ;; *) echo TC_BAD; exit 1;; esac
+          case "$GCC_LINE" in *"OpenWrt GCC 7.5.0 r0-76823685b"*) ;; *) echo REV_BAD; exit 1;; esac
+          KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
+          make -C "$KD" ARCH=arm CROSS_COMPILE="$CROSS" \
+            CC="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" \
+            KBUILD_HAVE_NLS=no KBUILD_BUILD_USER=mosheng KBUILD_BUILD_HOST=mosheng \
+            KBUILD_BUILD_VERSION=0 KBUILD_BUILD_TIMESTAMP="Thu Apr 11 10:42:12 2024" \
+            KERNELRELEASE=5.4.213 CONFIG_SHELL=/bin/bash cmd_syscalls= \
+            HOSTCFLAGS="-O2 -Wall -Wmissing-prototypes -Wstrict-prototypes" \
+            Image modules -j"$(nproc)" 2>&1 | tee log-r-image.txt
+
+      - name: R15 Collect + summary (revenue)
+        run: |
+          set -euo pipefail
+          KD="$PWD/linux-b"
+          [ -f "$KD/Makefile" ] || { echo KD_BAD; exit 1; }
+          grep -q '^SUBLEVEL = 213' "$KD/Makefile" || { echo KD_BAD; exit 1; }
+          TC=$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*')
+          [ "$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*' | wc -l)" = "1" ] || { echo TC_BAD; exit 1; }
+          case "$TC" in *gcc-7.5.0_musl*) ;; *) echo TC_BAD; exit 1;; esac
+          TC_BIN="$TC/bin"; CROSS="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-"
+          export SOURCE_DATE_EPOCH=1712832132
+          GCC_ALL=$("$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" --version); GCC_LINE=${GCC_ALL%%$'\n'*}
+          case "$GCC_LINE" in arm-openwrt-linux-muslgnueabi-gcc\ *) ;; *) echo TC_BAD; exit 1;; esac
+          case "$GCC_LINE" in *"OpenWrt GCC 7.5.0 r0-76823685b"*) ;; *) echo REV_BAD; exit 1;; esac
+          KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
+          OUT=out/tree-b; mkdir -p "$OUT"
+          cp "$KD/arch/arm/boot/Image" "$KD/System.map" "$KD/Module.symvers" "$OUT/"
+          gzip -n -c "$KD/vmlinux" > "$OUT/vmlinux.gz"
+          VM_SIZE=$(stat -c %s "$KD/vmlinux")
+          VM_SHA=$(gzip -dc "$OUT/vmlinux.gz" | sha256sum | cut -d' ' -f1)
+          cp "$KD/.config" "$OUT/config-final.txt"
+          ( cd "$KD" && find . -name '*.ko' | LC_ALL=C sort ) > "$OUT/ko-list.txt"
+          tar -C "$KD" -czf "$OUT/modules.tar.gz" -T "$PWD/$OUT/ko-list.txt"
+          # 同口径归一化（E9）：原厂 /lib/modules 下是 OpenWrt rstrip（scripts/strip-kmod.sh）处理过的安装态模块，
+          # 逐字节比对须用树 A 自带的同一脚本处理副本；原样 .ko 已留在 modules.tar.gz 作证据。
+          # scratch 放工作区根（artifact 目录之外，不上传）；两变体各用一份从内核树重新复制的独立拷贝，保留层级，原地改写。
+          SKS="$PWD/openwrt-a/scripts/strip-kmod.sh"; KL="$PWD/$OUT/ko-list.txt"
+          for VARIANT in ks noks; do
+            RD="$PWD/rstrip-tree-b-$VARIANT"; rm -rf "$RD"; mkdir -p "$RD"
+            tar -C "$KD" -cf - -T "$KL" | tar -C "$RD" -xf -
+            while IFS= read -r f; do
+              if [ "$VARIANT" = "ks" ]; then env -u NO_RENAME -u KEEP_BUILD_ID CROSS="$CROSS" KEEP_SYMBOLS=1 bash "$SKS" "$RD/${f#./}" </dev/null
+              else env -u KEEP_SYMBOLS -u NO_RENAME -u KEEP_BUILD_ID CROSS="$CROSS" bash "$SKS" "$RD/${f#./}" </dev/null; fi || { echo "RSTRIP_BAD $VARIANT $f"; exit 1; }
+              # strip-kmod.sh 无 set -e（失败会被末行 rm -f 掩盖）：逐模块正向校验 .comment 与 .debug_* 节确已不在
+              SECS=$("$CROSS"readelf -SW "$RD/${f#./}") || { echo "RSTRIP_BAD $VARIANT $f"; exit 1; }
+              case "$SECS" in *.comment*|*.debug_*) echo "RSTRIP_BAD $VARIANT $f"; exit 1;; esac
+            done < "$KL"
+            if [ "$VARIANT" = "ks" ]; then PKG=modules-rstrip.tar.gz; else PKG=modules-rstrip-noks.tar.gz; fi
+            tar -C "$RD" -czf "$OUT/$PKG" -T "$KL"
+            [ "$(tar -tzf "$OUT/$PKG" | wc -l)" = "$(wc -l < "$KL")" ] || { echo "RSTRIP_BAD $VARIANT tar-count"; exit 1; }
+          done
+          KO_N=$(wc -l < "$OUT/ko-list.txt")
+          # awk 计数：grep -c 零命中退出码为 1，set -e 下会杀步
+          M_COUNT=$(awk '/=m$/{n++} END{print n+0}' "$OUT/config-final.txt")
+          # 防 SIGPIPE：BANNER 直读文件（无上游写端，grep -m1 安全）；GCCSTR 参数展开取首行（无 head）
+          BANNER=$(LC_ALL=C grep -a -m1 -o 'Linux version [ -~]*' "$OUT/Image") || { echo G3_BAD; exit 1; }
+          # 收益内核 R15 增段：双压缩字节度量（§5.1 口径钉死：xz --format=lzma -c 默认 preset 6；
+          # --fix-lzma-header 改写 LZMA_Alone 头部 size 字段；scratch 放工作区根，artifact 之外）
+          XZV_ALL=$(xz --version); XZV=${XZV_ALL%%$'\n'*}
+          IMG_SIZE=$(stat -c %s "$KD/arch/arm/boot/Image")
+          IMAGE_GZ=$(gzip -n -c "$KD/arch/arm/boot/Image" | wc -c)
+          xz --format=lzma -c "$KD/arch/arm/boot/Image" > "$PWD/rev-image.lzma.raw"
+          python3 kernel/tools/build_fit.py --fix-lzma-header "$PWD/rev-image.lzma.raw" \
+            --uncompressed-size "$IMG_SIZE" --out "$PWD/rev-image.lzma"
+          IMAGE_LZMA=$(stat -c %s "$PWD/rev-image.lzma")
+          {
+            echo "tree=b"; echo "kernelversion=$KV"; echo "gcc=$GCC_LINE"; echo "banner=$BANNER"
+            echo "source_date_epoch=1712832132"; echo "kbuild_timestamp=Thu Apr 11 10:42:12 2024"
+            echo "kbuild_user_host=mosheng@mosheng"; echo "ko_count=$KO_N"; echo "config_m_count=$M_COUNT"
+            echo "vmlinux_gz=$(stat -c %s "$OUT/vmlinux.gz") $(sha256sum "$OUT/vmlinux.gz" | cut -d' ' -f1)"
+            echo "vmlinux_size=$VM_SIZE"; echo "vmlinux_sha256=$VM_SHA"
+            for f in Image config-final.txt System.map Module.symvers modules.tar.gz modules-rstrip.tar.gz modules-rstrip-noks.tar.gz; do
+              echo "$f=$(stat -c %s "$OUT/$f") $(sha256sum "$OUT/$f" | cut -d' ' -f1)"
+            done
+            # summary 四新行（§4.1 R14）
+            echo "image_gz_bytes=$IMAGE_GZ"
+            echo "image_lzma_bytes=$IMAGE_LZMA"
+            echo "xz_version=$XZV"
+            echo "revenue_anchor_pass=1"
+          } > "$OUT/summary.txt"
+
+      - name: R16 Gates (G1-G6 + G5 tightened + G-REV/G-VM/G-SIZE)
+        run: |
+          set -euo pipefail
+          KD="$PWD/linux-b"
+          [ -f "$KD/Makefile" ] || { echo KD_BAD; exit 1; }
+          grep -q '^SUBLEVEL = 213' "$KD/Makefile" || { echo KD_BAD; exit 1; }
+          TC=$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*')
+          [ "$(find openwrt-a/staging_dir -maxdepth 1 -type d -name 'toolchain-*' | wc -l)" = "1" ] || { echo TC_BAD; exit 1; }
+          case "$TC" in *gcc-7.5.0_musl*) ;; *) echo TC_BAD; exit 1;; esac
+          TC_BIN="$TC/bin"; CROSS="$PWD/$TC_BIN/arm-openwrt-linux-muslgnueabi-"
+          export SOURCE_DATE_EPOCH=1712832132
+          GCC_ALL=$("$TC_BIN/arm-openwrt-linux-muslgnueabi-gcc" --version); GCC_LINE=${GCC_ALL%%$'\n'*}
+          case "$GCC_LINE" in arm-openwrt-linux-muslgnueabi-gcc\ *) ;; *) echo TC_BAD; exit 1;; esac
+          case "$GCC_LINE" in *"OpenWrt GCC 7.5.0 r0-76823685b"*) ;; *) echo REV_BAD; exit 1;; esac
+          KV=$(make -C "$KD" -s ARCH=arm CROSS_COMPILE="$CROSS" kernelversion)
+          OUT=out/tree-b
+          for f in Image vmlinux.gz config-final.txt System.map Module.symvers modules.tar.gz modules-rstrip.tar.gz modules-rstrip-noks.tar.gz ko-list.txt summary.txt; do
+            test -s "$OUT/$f" || { echo "G1_BAD: $f"; exit 1; }
+          done
+          KO_N=$(wc -l < "$OUT/ko-list.txt")
+          [ "$KV" = "5.4.213" ] || { echo "G2_BAD: kernelversion=$KV"; exit 1; }
+          grep -aq 'Linux version 5.4.213' "$OUT/Image" || { echo G3_BAD; exit 1; }
+          grep -aq '(mosheng@mosheng)' "$OUT/Image" || { echo G3_BAD; exit 1; }
+          grep -aq '#0 SMP PREEMPT Thu Apr 11 10:42:12 2024' "$OUT/Image" || { echo G3_BAD; exit 1; }
+          grep -qx 'CONFIG_CC_IS_GCC=y' "$OUT/config-final.txt" || { echo G6_BAD; exit 1; }
+          grep -qx 'CONFIG_GCC_VERSION=70500' "$OUT/config-final.txt" || { echo G6_BAD; exit 1; }
+          # G5 收紧（§5.2：替换 v20 弱门 ko≥120；预登记硬编码值 = run 3/ctl 预期 148/147）
+          [ "$KO_N" -eq 148 ] || { echo "KO_MISMATCH: ko_count=$KO_N != 148"; exit 1; }
+          M_COUNT=$(awk '/=m$/{n++} END{print n+0}' "$OUT/config-final.txt")
+          [ "$M_COUNT" -eq 147 ] || { echo "KO_MISMATCH: config_m_count=$M_COUNT != 147"; exit 1; }
+          # vermagic 环（B16 原样）+ G-VM 严格断言（§5.2：VM_OK == VM_N，目标串含尾空格）
+          VM_TARGET='5.4.213 SMP preempt mod_unload ARMv7 p2v8 '; VM_OK=0; VM_N=0
+          while IFS= read -r f; do
+            v=$(modinfo -F vermagic "$KD/${f#./}" 2>/dev/null) || continue
+            VM_N=$((VM_N+1)); [ "$v" = "$VM_TARGET" ] && VM_OK=$((VM_OK+1))
+          done < "$OUT/ko-list.txt"
+          [ "$VM_OK" -ge 1 ] || { echo "G4_BAD: vermagic 0/$VM_N"; exit 1; }
+          [ "$VM_N" -eq "$KO_N" ] || { echo "GVM_BAD: VM_N=$VM_N != ko_count=$KO_N (modinfo 须全覆盖)"; exit 1; }
+          [ "$VM_OK" -eq "$VM_N" ] || { echo "GVM_BAD: vermagic $VM_OK/$VM_N != 全匹配"; exit 1; }
+          # G-REV（config-final 复核 22 锚 = 11 delta + 11 未动；§4.1 R15）
+          for anchor in \
+            'CONFIG_SWAP=y' \
+            'CONFIG_ZSMALLOC=y' \
+            'CONFIG_ZRAM=y' \
+            'CONFIG_SLUB_DEBUG=y' \
+            'CONFIG_PROC_PAGE_MONITOR=y' \
+            'CONFIG_DETECT_HUNG_TASK=y' \
+            'CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=300' \
+            'CONFIG_KALLSYMS=y' \
+            '# CONFIG_KALLSYMS_ALL is not set' \
+            '# CONFIG_SLUB_DEBUG_ON is not set' \
+            '# CONFIG_BOOTPARAM_HUNG_TASK_PANIC is not set' \
+            'CONFIG_LOCALVERSION=""' \
+            'CONFIG_PANIC_ON_OOPS=y' \
+            'CONFIG_PANIC_ON_OOPS_VALUE=1' \
+            'CONFIG_PANIC_TIMEOUT=5' \
+            'CONFIG_CGROUPS=y' \
+            'CONFIG_MEMCG=y' \
+            'CONFIG_MEMCG_KMEM=y' \
+            'CONFIG_KERNEL_XZ=y' \
+            'CONFIG_CRYPTO_LZO=y' \
+            'CONFIG_LZO_COMPRESS=y' \
+            'CONFIG_LZO_DECOMPRESS=y'; do
+            grep -qxF "$anchor" "$OUT/config-final.txt" || { echo "GREV_BAD $anchor"; exit 1; }
+          done
+          # G-SIZE（§5.1：双压缩字节 vs blob 预算 3,881,136 = totalsize 口径 − 结构开销 55,120〔fdt 53,246 + FIT 结构 1,874〕；
+          # 仅双超才红 SIZE_BOTH_BAD；单超 = 有路线（KALLSYMS=n 单变量回退复议，owner 点火门），记录不红）
+          GZ_BYTES=$(awk -F= '/^image_gz_bytes=/{print $2}' "$OUT/summary.txt")
+          LZ_BYTES=$(awk -F= '/^image_lzma_bytes=/{print $2}' "$OUT/summary.txt")
+          { [ -n "$GZ_BYTES" ] && [ -n "$LZ_BYTES" ]; } || { echo "GSIZE_INPUT_BAD: summary 缺双压缩字节"; exit 1; }
+          BUDGET=3881136
+          if [ "$GZ_BYTES" -gt "$BUDGET" ] && [ "$LZ_BYTES" -gt "$BUDGET" ]; then
+            echo "SIZE_BOTH_BAD: gz=$GZ_BYTES lzma=$LZ_BYTES 双超 $BUDGET（无路线可走即停）"
+            exit 1
+          fi
+          [ "$LZ_BYTES" -le "$BUDGET" ] || echo "NOTE: lzma=$LZ_BYTES 超预算 → §3.6 决策树：KALLSYMS=n 单变量回退复议（owner 点火门）"
+          [ "$GZ_BYTES" -le "$BUDGET" ] || echo "NOTE: gzip=$GZ_BYTES 超预算（预期内；主路线 = lzma）"
+          XZV_ALL=$(xz --version)
+          echo "XZ_VERSION（G-SIZE 日志记录，命令/版本与尺寸锚绑定）:"
+          echo "$XZV_ALL"
+          echo "GATES_PASS rev-b: ko=$KO_N m=$M_COUNT vermagic=$VM_OK/$VM_N gz=$GZ_BYTES lzma=$LZ_BYTES budget=$BUDGET"
+
+      - name: R17 Pack logs
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p out/tree-b; shopt -s nullglob; logs=(log-r-*.txt)
+          if [ ${#logs[@]} -gt 0 ]; then tar czf out/tree-b/build-log.tar.gz "${logs[@]}"; else touch out/tree-b/build-log.absent; fi
+
+      - name: R18 Upload rev-b artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v20rev-tree-b-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out/tree-b/
+          retention-days: 30
