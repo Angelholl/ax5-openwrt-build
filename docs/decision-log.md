@@ -197,6 +197,13 @@
 - **verify：** 全量 unittest discover 83 绿（基线 80 + 新 3，只增不减；skipped=2 = 既有 V20_ARCHIVE_DIR 环境依赖）；revenue_gate GATE_OK ×2（run 1 + run 2 产物）；run 1/run 2 产物对账 all_ok ×4（summary sha256/size 全对）；确定性复现比对构建面全同；入仓 18 件 cmp 全一致 + 词级凭据扫描（结果记于本批 commit verify 行）；YAML 解析过（pyyaml 6.0.3）；run 2 哨兵证据 = ax5-tools `evidence/r46-monitor-50655292815.log`。
 - **Refs：** ax5-tools DEC-20261220-02 补记11–14；revenue-kernel-plan.md §3.2/§3.3/§5.1/§5.2/R4（ax5-tools，不入仓）；D-20261220-04/05（同仓）；commits `9c180e4` / `d528d69` / 本批。
 
+## D-20261220-07 [追认记录] R4.10 四题 owner 应答——四门+尺寸路线（LZMA 主/KALLSYMS=y）照准定稿；代决四项全追认（G-VM 校准 137 / 加法门修复+expected-diff 冻结 / push 两批 / 再点火 run 2）；lessons 七枚全登记（会话 H 执行）；收益线 R4 全闭合放行
+
+- **日期：** 2026-12-21（会话 G 收口；owner 四题应答 = ax5-tools DEC-20261220-02 补记15，AskUserQuestion 单选，owner 在场）
+- **追认明细：** ① 四门 GATE_OK ×2（run 1/run 2 产物复跑一致）+ **LZMA 主路线定稿**（余量 +728,532B，projected_totalsize 3,207,724 ≤ 3,936,256）+ **KALLSYMS=y 维持**（Image 8,490,816 = run3+558,656B 由 lzma 全容纳，§3.6 回退不触发）——照准定稿；② 代决四项全追认（G-VM 校准 137 = §5.2 预登记条款落地 / 加法门修复 + 回归 3 例 + expected-diff 冻结 11 派生符号 / push `3a46a03..d528d69..b3c136f` 五步全走 / 再点火 run 2 ≤1 次授权兑现·两连败即停未触发）——D-06「待 owner 追认」状态解除；③ lessons 七枚全登记——会话 H 执行（config-write 纪律）；④ 盒子断电清单 = owner 上班后立即物理执行，R5 按反馈状态分支（活 → 排期 / 仍死 → 串口第一判据 → 硬件三分 PSU/NAND/RAM/NIC）。
+- **verify：** D-06 verify 行证据全保留（discover 83 绿 / GATE_OK ×2 / 入仓 cmp 18/18 / 词级扫描 50 闭合 / 回归红绿循环 redcheck 固化 ax5-tools）；追认 = owner 明示（AskUserQuestion 四题单选，应答原文 = ax5-tools 补记15）。
+- **Refs：** ax5-tools DEC-20261220-02 补记15（四题应答）；D-20261220-06（四门数据 + 代决清单全文）；commits `9c180e4` / `d528d69` / `b3c136f`；HANDOFF v18 §8（会话 H 续接提示词）。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。
