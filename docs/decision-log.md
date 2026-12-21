@@ -222,6 +222,15 @@
 - **verify：** git status 干净（仅既有 pycache 未跟踪）；log 链 5bdf51c←5a5a411←b3c136f 完整；词级扫描 broad=0/strong=0（SCAN_STRONG PASS）；J 侧 ls-remote = 远端 = 本地。
 - **Refs：** ax5-tools decision-log MIG-20261221-01（迁移全记录：验证 / 哨兵空窗补判据 / 路径修正清单 / 未迁移项归属）；HANDOFF_PROMPT.md 迁移横幅；D-20261221-01（前条）。
 
+## D-20261221-03 [点火记录] CI 再点火 run 3——owner 逐项明示（四问应答「现在批准点火」）；迁移后 HEAD 复验；点火前置核查三连全过；哨兵监控在挂
+- **日期：** 2026-12-21（会话 H，本地 11:16:34 点火）
+- **owner 明示：** 四待决门 AskUserQuestion 四问应答 Q4 =「现在批准点火（推荐）」——run 3 起逐项 owner 明示红线兑现；两连败即停铁律不变（run 2 绿，单红不停）。
+- **点火前置核查三连：** ① ls-remote origin main = 本地 HEAD = `691bcda4bd7c03ef203d191a84e2881c5c3d1a01` ② kernel-replicate-revenue.yml 零漂移（末次改动 = `d528d69` G-VM 校准提交；worktree 净 + remote=HEAD ⇒ blob 逐字节一致）③ owner 明示在案（本应答）。
+- **点火：** `gh workflow run kernel-replicate-revenue.yml --repo Angelholl/ax5-openwrt-build`（IGNITE_RC=0）→ run = **50720010872**（createdAt 2026-12-21T03:16:34Z；event=workflow_dispatch；headSha=`691bcda` 核验一致）；双 job 创建即 in_progress：ctl-b（tree-b 基线回归锚）+ rev-b（收益 delta + LZMA 主路线）。
+- **监控：** 点火后哨兵 = `python -I scripts/r46_run_monitor.py 50720010872`（后台；TERMINAL/ZOMBIE_SUSPECT/CAP 三出口；证据 evidence/r46-monitor-50720010872.log）。
+- **verify：** IGNITE_RC=0 + gh run view headSha/jobs 核验（双 job in_progress）+ 前置 ls-remote=HEAD；run 终态 = 哨兵收口时补记（预期 ~T+40min，约 12:00）。
+- **Refs：** ax5-tools DEC-20261220-02 补记16（四问应答落档）；补记11（run 1 点火形态）/ 补记13（run 2 再点火）；HANDOFF §2 表 #4 / §3 / §5 红线；MIG-20261221-01（复验动机 = 迁移后 HEAD 691bcda 含 revenue_gate.py 路径修复）。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。
