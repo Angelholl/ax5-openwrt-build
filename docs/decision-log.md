@@ -232,6 +232,15 @@
 - **run 3 终态（11:52 收口补记）：** conclusion=success ×2（ctl-b + rev-b 双绿，T+34.6min；监控 exit=TERMINAL(0)，证据 evidence/r46-monitor-50720010872.log）；门数值与 run 2 逐项一致——GATES_PASS rev-b: ko=148 m=147 vermagic=137/148 gz=4182960 lzma=3152604 budget=3881136（余量 +728,532B 与 D-20261220-07 定稿吻合）+ GATES_PASS b: ko=148 vermagic=137/148 + GREV_ANCHORS_PASS 22/22，零失败标记 ⇒ **迁移后 HEAD 复验闭合、确定性复现成立、CI 验证链延伸至 `691bcda`**；两连败即停铁律未触发。
 - **Refs：** ax5-tools DEC-20261220-02 补记16（四问应答落档）；补记11（run 1 点火形态）/ 补记13（run 2 再点火）；HANDOFF §2 表 #4 / §3 / §5 红线；MIG-20261221-01（复验动机 = 迁移后 HEAD 691bcda 含 revenue_gate.py 路径修复）。
 
+## D-20261221-04 [R5 记录] R5.1 余项（D3 零改动三件）+ R5.2（LZMA 探针 mtd20 载体试 boot）全绿收口——U-Boot 2016.01 LZMA FIT 能力硬件实证（§3.6 回退不触发）；回生产判别器五项全过；探针留 mtd20 待 R5.3+
+- **日期：** 2026-12-21（会话 H 开窗执行；owner 消息明示开窗序列 + 两问应答（回生产+收口落档 / lessons 收口一次清算））。
+- **授权链：** 补记16 §1 条件式 GO（补记10 解冻成立 13:02）→ owner 开窗信号（16:39 消息）→ R5.1 余项 + R5.2 执行；**R5.5 写现役 ubi0_0 = 单独逐项明示门不变（本窗零接触）**。
+- **R5.1 D3 三件**（ax5-tools evidence/r51-d3-three-20261221.log）：①tmpfs 上限 95.4M→64M（remount，可逆）✓；②memcg 沙盒 ax5_install_sandbox 64M ✓（现场发现：cgroup 单一合并层级下新建子组须先填 cpuset.cpus/mems，否则挂入 ENOSPC）；③OOM 存活检查 = **memcg 收敛实证**（CONSTRAINT_MEMCG 只杀沙盒内进程 / failcnt=33 / 顶格 64M+ε / 系统存活）+ 全局 OOM 单次分配干净击杀对照数据点。
+- **R5.2 试 boot 全链**（evidence/r52-probe-write + serial-console-r4/r5 日志）：写入机制实测钉死 **NAND 字符设备写须页对齐**（dmesg `nand_do_write_ops: attempt to write non page aligned data` 铁证；修复路径 = mtd erase 全分区擦除 + conv=sync 补齐 + bs=2048 写 + 读回三重核验 CMP_OK / sha c9660c70… / ECC 零变动）→ U-Boot bootdelay=20 按键雨打断 → `nand read` 3206828 bytes OK（零 ECC 报错）→ FIT 头 md.b 逐字节一致 → `Verifying Hash Integrity crc32+ sha1+ OK` → **`Uncompressing Kernel Image ... OK` = U-Boot 2016.01 qpic LZMA FIT 能力硬件实证（DEC-06 §8 遗留项#1 闭合）** → rev-b 内核起至 S95done 全引导 + WiFi VAP up + SSH 实响。身份 = config 指纹七项 =y + zram0 + /proc/cmdline 与生产逐字一致（uname = CI 钉死原厂戳，不可作身份锚——config 指纹为锚）。
+- **回生产收口：** SSH reboot → bootcmd 自动放行（倒数 20→0 零打断）→ 生产 FIT 指纹实响（gzip / 3,871,492B 在册值）→ 判别器五项全过（IDENT-COUNT=0 / zram0=0 / tmpfs 默认 / 沙盒消失 / cmdline 一致，17:04:33）。**生产面零接触：ubi0_0 kernel 卷 31 LEBs OK 完好、bootcmd/saveenv/mtd18 未动、探针留 mtd20 裁体（复位影子在档）**。
+- **verify：** 证据四件哈希在案（ax5-tools decision-log 补记12 §9）；探针双锚 c9660c70…（PC=盒=读回）/ a5d98214…（对补记14）；复位影子 mtd20-full.bin md5 421f77de… 写前复核。
+- **Refs：** ax5-tools DEC-05 补记12（全记录）；补记16 §1 / 补记10 / 补记11；DEC-20261219-06（D3/D4 门序）/ DEC-20261219-07 §3（mtd20 裁体 owner GO）；revenue-kernel-plan.md §5.3/R5（R5.1/R5.2 核对标准满足；R5.3+ = 下窗步骤门 + owner 逐项明示）。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。
