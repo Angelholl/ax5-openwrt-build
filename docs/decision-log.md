@@ -214,6 +214,14 @@
 - **verify：** boot#4 归因悬置如实记录（09:53–09:54 单次干净断电重启签名；owner 询问未应答，按 hold 纪律悬置——ax5-tools 补记9 §2）；串口日志错误扫描 = python 字面量口径全零命中（ugrep 零命中假警报已排除，L-20261221 族）；盒子健康复核 = 10:33:13 up 2min / MemAvailable 77.2MB / load 0.21；稳定性哨兵运行中（~13:03 收口）。
 - **Refs：** ax5-tools DEC-05 补记8（硬件嫌疑 + 冻结判据）/ 补记9（卡片A收口全记录）；HANDOFF v18 §2 表 #3（R5 前置四门）；revenue-kernel-plan.md §5.3/R5（ax5-tools，不入仓）。
 
+## D-20261221-02 [迁移记录] 项目主仓库迁移——G:\dev\ax5-* → J:\AX5\ax5-*（owner 令；本仓 .git 完整迁移，远端不受影响）
+
+- **日期：** 2026-12-21（迁移窗 10:47–10:56；三重验证全过：robocopy 三源零失败 + 双侧计数/字节逐对一致 + 关键件 sha256 抽查 5/5；G: 源验证后删除）。
+- **映射：** `G:\dev\ax5-openwrt-build` → `J:\AX5\ax5-openwrt-build`；随迁 `G:\dev\ax5-tools` → `J:\AX5\ax5-tools`（17,811 件 / 1.85GB）与 `G:\dev\ax5-artifacts` → `J:\AX5\ax5-artifacts`。远端 main = `5bdf51c` = J 侧本地 HEAD（ls-remote 复核）。
+- **本仓改动：** kernel/tools/revenue_gate.py `DEFAULT_ROM_TAR` 默认路径常量 `G:/dev/ax5-tools/...` → `J:/AX5/ax5-tools/...`（功能默认值；历史 docs 留原文，映射真值 = ax5-tools decision-log MIG-20261221-01 + HANDOFF 迁移横幅）。
+- **verify：** git status 干净（仅既有 pycache 未跟踪）；log 链 5bdf51c←5a5a411←b3c136f 完整；词级扫描 broad=0/strong=0（SCAN_STRONG PASS）；J 侧 ls-remote = 远端 = 本地。
+- **Refs：** ax5-tools decision-log MIG-20261221-01（迁移全记录：验证 / 哨兵空窗补判据 / 路径修正清单 / 未迁移项归属）；HANDOFF_PROMPT.md 迁移横幅；D-20261221-01（前条）。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。

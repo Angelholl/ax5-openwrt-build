@@ -88,7 +88,7 @@ TOTALSIZE_BUDGET = 3936256   # FIT totalsize 硬顶（kernel 卷）
 STRUCT_OVERHEAD = 55120      # fdt 53,246 + FIT 结构 1,874（恒差换算在案）
 
 # 只读归档默认路径（可用 --rom-tar 覆盖；缺失 → MISSING 退出 2）
-DEFAULT_ROM_TAR = r"G:/dev/ax5-tools/phase0-extract-20261219/rom-tree/rom-tree.tar.gz"
+DEFAULT_ROM_TAR = r"J:/AX5/ax5-tools/phase0-extract-20261219/rom-tree/rom-tree.tar.gz"
 
 # run-3 tree-b ctl 稳定性锚（信息段；源 = v20-rebuild/2026-12-19/tree-b/summary.txt，
 # owner 2026-12-20 择 tree-b 后母本切换，锚随树）
