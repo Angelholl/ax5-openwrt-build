@@ -229,6 +229,7 @@
 - **点火：** `gh workflow run kernel-replicate-revenue.yml --repo Angelholl/ax5-openwrt-build`（IGNITE_RC=0）→ run = **50720010872**（createdAt 2026-12-21T03:16:34Z；event=workflow_dispatch；headSha=`691bcda` 核验一致）；双 job 创建即 in_progress：ctl-b（tree-b 基线回归锚）+ rev-b（收益 delta + LZMA 主路线）。
 - **监控：** 点火后哨兵 = `python -I scripts/r46_run_monitor.py 50720010872`（后台；TERMINAL/ZOMBIE_SUSPECT/CAP 三出口；证据 evidence/r46-monitor-50720010872.log）。
 - **verify：** IGNITE_RC=0 + gh run view headSha/jobs 核验（双 job in_progress）+ 前置 ls-remote=HEAD；run 终态 = 哨兵收口时补记（预期 ~T+40min，约 12:00）。
+- **run 3 终态（11:52 收口补记）：** conclusion=success ×2（ctl-b + rev-b 双绿，T+34.6min；监控 exit=TERMINAL(0)，证据 evidence/r46-monitor-50720010872.log）；门数值与 run 2 逐项一致——GATES_PASS rev-b: ko=148 m=147 vermagic=137/148 gz=4182960 lzma=3152604 budget=3881136（余量 +728,532B 与 D-20261220-07 定稿吻合）+ GATES_PASS b: ko=148 vermagic=137/148 + GREV_ANCHORS_PASS 22/22，零失败标记 ⇒ **迁移后 HEAD 复验闭合、确定性复现成立、CI 验证链延伸至 `691bcda`**；两连败即停铁律未触发。
 - **Refs：** ax5-tools DEC-20261220-02 补记16（四问应答落档）；补记11（run 1 点火形态）/ 补记13（run 2 再点火）；HANDOFF §2 表 #4 / §3 / §5 红线；MIG-20261221-01（复验动机 = 迁移后 HEAD 691bcda 含 revenue_gate.py 路径修复）。
 
 ## [PROXY-DECISION] 历史代决索引
