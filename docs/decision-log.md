@@ -204,6 +204,16 @@
 - **verify：** D-06 verify 行证据全保留（discover 83 绿 / GATE_OK ×2 / 入仓 cmp 18/18 / 词级扫描 50 闭合 / 回归红绿循环 redcheck 固化 ax5-tools）；追认 = owner 明示（AskUserQuestion 四题单选，应答原文 = ax5-tools 补记15）。
 - **Refs：** ax5-tools DEC-20261220-02 补记15（四题应答）；D-20261220-06（四门数据 + 代决清单全文）；commits `9c180e4` / `d528d69` / `b3c136f`；HANDOFF v18 §8（会话 H 续接提示词）。
 
+## D-20261221-01 [R5.1 记录] 卡片A串口采集收口——U-Boot printenv/help ubi 全落档 + boot#5/#6 干净启动串口判定成立；R5 前置三门（复活/串口/printenv）满足，GO+维护窗口 = owner 待
+
+- **日期：** 2026-12-21（会话 H 续接；采集窗 10:24–10:31 两轮控制台；全只读采集 = printenv/help ubi/run bootcmd，零写入 = 不 saveenv / 不 nand write / 不触 mtd20）。
+- **采集与证据：** 证据 = ax5-tools `docs/design/v20/evidence/serial-console-r2-20261221.log`（75,050B，sha256 `7673b1b2…`，cycle 1 被动全程启动捕获）+ `serial-console-r3-20261221.log`（44,891B，sha256 `3d5c851f…`，cycle 2 U-Boot 交互段；均不入仓）；COM14 死句柄（L-20261215-01 在册形态）经 owner FT232 USB 拔插即清；采集脚本两缺陷修复固化（提示符判定 '#'→平台专属 `IPQ6018#` 后缀——盒子串口自动登录 root ash shell 会假触发；收尾命令 `boot`→`run bootcmd`——此 U-Boot 2016.01 构建无 boot 命令）。
+- **printenv 要点**（全文见 r3 日志）：bootargs 单段 `coherent_pool=8M`——**Linux cmdline 尾部第二段 `coherent_pool=2M` 非 U-Boot 所发（生效值=2M，dmesg prealloc 2048KiB 印证），疑 BOOTCONFIG 分区（mtd12/13）内核追加 = D3②/R5 关键数据点**；bootcmd = setenv mtdids/mtdparts（head 0x1180000@0x0 + rootfs 0x2400000@0x3580000）→ ubi part rootfs → ubi read 0x44000000 kernel → bootm；**bootdelay=20**（观察指南旧记 2s 已修正）；ethaddr/1/2/3addr=9c:9d:7e:40:39:18、eth4/5addr=28:d1:27:9d:16:48（LAN 族）；ipaddr=192.168.1.1 / serverip=192.168.1.2（12 月刷写战役 TFTP 形态吻合）；machid=8030200；fdt_high=0x48500000；env size 964/262140B。**help ubi = 仅 "ubi - ubi commands" 一行**（verbatim 落档；ubi 命令可用性由 bootcmd 实际执行证明）。
+- **干净启动判定：** boot#5（10:24 触发）全程串口 = SBL1（NAND 读 4000KB/s）→ U-Boot 2016.01 → NAND ESMT GD9FS1G8F2A 128MiB SLC **bad PEBs=0 / good PEBs=288** → FIT verify OK（**Linux-5.4.213 生产内核** 3,871,492B + redmi_ax5 fdt 53,246B，crc32+sha1 双哈希 OK）→ kernel → S95done init 完成 → WiFi VAP up（OpenWrt-24G）→ **全程零 panic/Oops/BUG/Call Trace/segfault/OOM**（唯一告警 = 2× cnss reserved-memory 固件池良性族）；boot#6（10:30 run bootcmd 放行）= SSH 实响 + MemAvailable 77.2MB 回升基线 + 串口捕获段（t≤16.5s）零错误。UBI erase counter 53→58（+5/6min = 后台 scrub 观察点，bad PEBs 仍 0）。
+- **冻结判据哨兵：** stability_watch.py 已挂（60s ping × 150min 窗；ax5-tools DEC-05 补记8 ">2h 连续存活且 NIC 无再死" = 最早 ~12:31 解冻评估）；证据 evidence/stability-watch-20261221.log（ax5-tools）。
+- **verify：** boot#4 归因悬置如实记录（09:53–09:54 单次干净断电重启签名；owner 询问未应答，按 hold 纪律悬置——ax5-tools 补记9 §2）；串口日志错误扫描 = python 字面量口径全零命中（ugrep 零命中假警报已排除，L-20261221 族）；盒子健康复核 = 10:33:13 up 2min / MemAvailable 77.2MB / load 0.21；稳定性哨兵运行中（~13:03 收口）。
+- **Refs：** ax5-tools DEC-05 补记8（硬件嫌疑 + 冻结判据）/ 补记9（卡片A收口全记录）；HANDOFF v18 §2 表 #3（R5 前置四门）；revenue-kernel-plan.md §5.3/R5（ax5-tools，不入仓）。
+
 ## [PROXY-DECISION] 历史代决索引
 
 v13+门禁（pin 前移 2024-03-01 + GATE_FAIL）、v15（pin 回 4/15 + sed 拔 luci-app-opkg 依赖 + 双断言）、v16（ax5.dts 补 include 512m.dtsi，事后证伪为毒树）、v17（/delete-node/ &nss_region;，owner 缺位期间按四门代决推进）——条文与证据链见 sess_05e52718 汇总及各 run 的 commit message；如需全文回迁，从此处出发。
